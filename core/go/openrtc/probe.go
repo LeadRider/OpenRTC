@@ -34,6 +34,12 @@ type ProbeResult struct {
 	LatencyMS int64
 }
 
+// Prober runs isolated RTC diagnostics.
+type Prober interface {
+	Check(ProbeConfig) (ProbeResult, error)
+	Ping(ProbeConfig) (ProbeResult, error)
+}
+
 // olcRTCProbeRuntime is the subset of Runtime used for diagnostics.
 type olcRTCProbeRuntime interface {
 	SetDNS(string) error

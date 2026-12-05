@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 type mockBackend struct {
@@ -245,5 +246,215 @@ func TestDisconnectDuringConnectRejected(t *testing.T) {
 
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+type mockProber struct {
+	checkConfig ProbeConfig
+	pingConfig  ProbeConfig
+	checkResult ProbeResult
+	pingResult  ProbeResult
+	checkErr    error
+	pingErr     error
+	checkCalls  int
+	pingCalls   int
+}
+
+func (p *mockProber) Check(cfg ProbeConfig) (ProbeResult, error) {
+	p.checkCalls++
+	p.checkConfig = cfg
+	return p.checkResult, p.checkErr
+}
+
+func (p *mockProber) Ping(cfg ProbeConfig) (ProbeResult, error) {
+	p.pingCalls++
+	p.pingConfig = cfg
+	return p.pingResult, p.pingErr
+}
+
+func TestManagerCheck(t *testing.T) {
+	prober := &mockProber{
+		checkResult: ProbeResult{
+			Provider:  "dion",
+			Transport: "vp8channel",
+			LatencyMS: 125,
+		},
+	}
+
+	manager, err := NewManagerWithProber(&mockBackend{}, prober)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := ProbeConfig{
+		Provider:  "dion",
+		Transport: "vp8channel",
+		Room:      "room-1",
+		KeyHex:    "abcd",
+		Timeout:   5 * time.Second,
+	}
+
+	got, err := manager.Check(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got != prober.checkResult {
+		t.Fatalf("unexpected result: got %+v, want %+v", got, prober.checkResult)
+	}
+	if prober.checkCalls != 1 || prober.checkConfig != cfg {
+		t.Fatalf("Check did not receive expected config: %+v", prober.checkConfig)
+	}
+	if manager.Snapshot().State != StateIdle {
+		t.Fatal("Check must not change session state")
+	}
+}
+
+func TestManagerPing(t *testing.T) {
+	prober := &mockProber{
+		pingResult: ProbeResult{
+			Provider:  "ktalk",
+			Transport: "datachannel",
+			LatencyMS: 42,
+		},
+	}
+
+	manager, err := NewManagerWithProber(&mockBackend{}, prober)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := ProbeConfig{
+		Provider:  "ktalk",
+		Transport: "datachannel",
+		Room:      "room-2",
+		KeyHex:    "1234",
+		PingURL:   "https://example.com",
+	}
+
+	got, err := manager.Ping(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got != prober.pingResult {
+		t.Fatalf("unexpected result: got %+v, want %+v", got, prober.pingResult)
+	}
+	if prober.pingCalls != 1 || prober.pingConfig != cfg {
+		t.Fatalf("Ping did not receive expected config: %+v", prober.pingConfig)
+	}
+	if manager.Snapshot().State != StateIdle {
+		t.Fatal("Ping must not change session state")
+	}
+}
+
+func TestManagerProbeErrors(t *testing.T) {
+	expectedErr := errors.New("probe failed")
+	prober := &mockProber{
+		checkErr: expectedErr,
+		pingErr:  expectedErr,
+	}
+
+	manager, err := NewManagerWithProber(&mockBackend{}, prober)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := manager.Check(ProbeConfig{}); !errors.Is(err, expectedErr) {
+		t.Fatalf("Check: expected probe error, got %v", err)
+	}
+
+	if _, err := manager.Ping(ProbeConfig{}); !errors.Is(err, expectedErr) {
+		t.Fatalf("Ping: expected probe error, got %v", err)
+	}
+}
+
+func TestManagerWithoutProber(t *testing.T) {
+	manager, err := NewManager(&mockBackend{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := manager.Check(ProbeConfig{}); !errors.Is(err, ErrNotImplemented) {
+		t.Fatalf("Check: expected ErrNotImplemented, got %v", err)
+	}
+
+	if _, err := manager.Ping(ProbeConfig{}); !errors.Is(err, ErrNotImplemented) {
+		t.Fatalf("Ping: expected ErrNotImplemented, got %v", err)
+	}
+}
+
+func TestNewManagerWithNilProber(t *testing.T) {
+	_, err := NewManagerWithProber(&mockBackend{}, nil)
+	if err == nil {
+		t.Fatal("expected error for nil prober")
+	}
+}
+
+type blockingProber struct {
+	entered chan string
+	release chan struct{}
+}
+
+func (p *blockingProber) Check(ProbeConfig) (ProbeResult, error) {
+	p.entered <- "check"
+	<-p.release
+	return ProbeResult{LatencyMS: 10}, nil
+}
+
+func (p *blockingProber) Ping(ProbeConfig) (ProbeResult, error) {
+	p.entered <- "ping"
+	<-p.release
+	return ProbeResult{LatencyMS: 20}, nil
+}
+
+func TestManagerConcurrentProbes(t *testing.T) {
+	prober := &blockingProber{
+		entered: make(chan string, 2),
+		release: make(chan struct{}),
+	}
+
+	manager, err := NewManagerWithProber(&mockBackend{}, prober)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	results := make(chan error, 2)
+
+	go func() {
+		_, err := manager.Check(ProbeConfig{})
+		results <- err
+	}()
+
+	go func() {
+		_, err := manager.Ping(ProbeConfig{})
+		results <- err
+	}()
+
+	seen := map[string]bool{}
+	for i := 0; i < 2; i++ {
+		select {
+		case name := <-prober.entered:
+			seen[name] = true
+		case <-time.After(time.Second):
+			close(prober.release)
+			t.Fatal("diagnostic calls blocked each other")
+		}
+	}
+
+	close(prober.release)
+
+	for i := 0; i < 2; i++ {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if !seen["check"] || !seen["ping"] {
+		t.Fatalf("both probes must start concurrently, got %+v", seen)
+	}
+
+	if manager.Snapshot().State != StateIdle {
+		t.Fatal("concurrent probes must not change session state")
 	}
 }

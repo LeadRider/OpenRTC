@@ -10,17 +10,31 @@ import (
 type Manager struct {
 	mu      sync.RWMutex
 	backend Backend
+	prober  Prober
 	session Session
 	busy    bool
 }
 
 func NewManager(backend Backend) (*Manager, error) {
+	return newManager(backend, nil)
+}
+
+// NewManagerWithProber creates a manager with diagnostic support.
+func NewManagerWithProber(backend Backend, prober Prober) (*Manager, error) {
+	if prober == nil {
+		return nil, fmt.Errorf("openrtc: prober is nil")
+	}
+	return newManager(backend, prober)
+}
+
+func newManager(backend Backend, prober Prober) (*Manager, error) {
 	if backend == nil {
 		return nil, fmt.Errorf("openrtc: backend is nil")
 	}
 
 	return &Manager{
 		backend: backend,
+		prober:  prober,
 		session: Session{
 			State:     StateIdle,
 			UpdatedAt: time.Now(),
@@ -133,6 +147,30 @@ func (m *Manager) Disconnect() error {
 	m.mu.Unlock()
 
 	return nil
+}
+
+// Check measures RTC startup latency without changing the active session.
+func (m *Manager) Check(cfg ProbeConfig) (ProbeResult, error) {
+	m.mu.RLock()
+	prober := m.prober
+	m.mu.RUnlock()
+
+	if prober == nil {
+		return ProbeResult{}, fmt.Errorf("%w: diagnostic prober is not configured", ErrNotImplemented)
+	}
+	return prober.Check(cfg)
+}
+
+// Ping measures HTTP latency through an isolated temporary RTC tunnel.
+func (m *Manager) Ping(cfg ProbeConfig) (ProbeResult, error) {
+	m.mu.RLock()
+	prober := m.prober
+	m.mu.RUnlock()
+
+	if prober == nil {
+		return ProbeResult{}, fmt.Errorf("%w: diagnostic prober is not configured", ErrNotImplemented)
+	}
+	return prober.Ping(cfg)
 }
 
 func (m *Manager) Snapshot() Session {
