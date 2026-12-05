@@ -23,8 +23,19 @@ var (
 )
 
 type Config struct {
-	Transport string
-	Endpoint  string
+	Provider      string
+	Transport     string
+	Endpoint      string
+	KeyHex        string
+	DeviceID      string
+	ChannelID     string
+	ProviderToken string
+
+	DNS       string
+	SOCKSHost string
+	SOCKSPort int
+
+	FailoverRooms []string
 
 	Reconnect bool
 	Timeout   time.Duration
@@ -38,6 +49,7 @@ type Session struct {
 	StartedAt time.Time
 	UpdatedAt time.Time
 	Error     string
+	Warnings  []string
 }
 
 type SessionInfo struct {

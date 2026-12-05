@@ -39,6 +39,7 @@ func (m *Manager) Connect(ctx context.Context, config Config) error {
 	m.busy = true
 	m.session.State = StatePreparing
 	m.session.Error = ""
+	m.session.Warnings = nil
 	m.session.UpdatedAt = time.Now()
 	m.mu.Unlock()
 
@@ -57,6 +58,21 @@ func (m *Manager) Connect(ctx context.Context, config Config) error {
 		m.setState(StateFailed, "transport is required")
 		return ErrInvalidConfig
 	}
+	var warnings []string
+
+	if config.Provider != "" {
+		var compatErr error
+		warnings, compatErr = CheckCompatibility(config)
+		if compatErr != nil {
+			m.setState(StateFailed, compatErr.Error())
+			return compatErr
+		}
+	}
+
+	m.mu.Lock()
+	m.session.Warnings = warnings
+	m.session.UpdatedAt = time.Now()
+	m.mu.Unlock()
 
 	m.setState(StateConnecting, "")
 
@@ -73,6 +89,7 @@ func (m *Manager) Connect(ctx context.Context, config Config) error {
 		State:     StateConnected,
 		StartedAt: now,
 		UpdatedAt: now,
+		Warnings:  warnings,
 	}
 	m.mu.Unlock()
 
