@@ -153,6 +153,78 @@ DataChannel-based transport and media-carried transport are treated as distinct 
 
 ---
 
+ADR-009: Manager-Owned Reconnection
+
+Status: Accepted
+
+Context:
+
+The upstream olcRTC mobile Runtime keeps one generation alive while it
+reconnects within a room and moves through the configured failover rooms.
+When every room is exhausted, the generation ends and the Runtime moves to
+the `stopped` state. Upstream intentionally does not restart generations
+forever: the host application owns the outer retry loop and can re-evaluate
+the network between attempts.
+
+Decision:
+
+When `Config.Reconnect` is enabled, OpenRTC's Manager starts a supervised
+restart loop after the initial connection succeeds. If the backend leaves
+the connected state, the Manager:
+
+- reports `reconnecting`;
+- closes the failed backend state;
+- calls `Backend.Connect` again with the original configuration;
+- retries with bounded exponential backoff up to 30 seconds;
+- returns to `connected` without changing the session identity.
+
+`Disconnect` cancels an in-flight reconnect attempt before closing the
+backend. The caller's `Connect` context governs the initial connection only;
+the Manager owns the reconnect lifetime until `Disconnect`.
+
+Rationale:
+
+- Does not duplicate upstream room failover inside a generation.
+- Uses the public Backend lifecycle instead of adding unsupported OlcRTC API.
+- Makes `Config.Reconnect` a real behavior rather than a no-op setting.
+- Keeps reconnection bounded and cancellable on shutdown.
+
+Consequences:
+
+- A Backend must honor context cancellation while connecting.
+- A Backend must tolerate `Close` before each reconnect attempt and repeated
+  `Close` calls.
+- Detection latency includes polling the backend state; the default poll
+  interval is 500 ms.
+
+ADR-010: Fresh Runtime Per Connection
+
+Status: Accepted
+
+Context:
+
+The olcRTC mobile Runtime keeps setter values as defaults for future runs.
+Several values cannot be reset to an empty state: DNS requires a valid
+server, SOCKS host and port reject empty values, and failover rooms are
+appended to the existing list. Reusing one Runtime for different OpenRTC
+configurations would therefore leak settings from the previous session.
+
+Decision:
+
+The production `OlcRTCBackend` creates a fresh `mobile.Runtime` for every
+successful `Connect` call. A Runtime injected through the internal test
+constructor is retained as-is for unit tests.
+
+Consequences:
+
+- Every connection is configured from a complete, isolated snapshot.
+- A previous Runtime must be stopped before the next connection; the
+  backend lifecycle enforces this.
+- Runtime construction cost is paid once per connection, not per reconnect
+  attempt beyond the normal reconnect flow.
+
+---
+
 Future Decisions
 
 New architectural decisions should be added as numbered ADR entries.

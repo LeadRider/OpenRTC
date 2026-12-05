@@ -52,15 +52,23 @@ type Config struct {
 	ChannelID     string
 	ProviderToken string
 
-	DNS       string
-	SOCKSHost string
-	SOCKSPort int
+	DNS           string
+	SOCKSHost     string
+	SOCKSPort     int
+	SOCKSUser     string
+	SOCKSPassword string
+
+	EngineName  string
+	EngineURL   string
+	EngineToken string
 
 	FailoverRooms []string
 
 	Reconnect bool
 	Timeout   time.Duration
 
+	// Metadata is application-level annotation data. It is not forwarded to
+	// the OlcRTC Runtime, which has no equivalent configuration field.
 	Metadata map[string]string
 }
 

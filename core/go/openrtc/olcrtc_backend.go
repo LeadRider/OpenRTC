@@ -25,6 +25,8 @@ type olcRTCRuntime interface {
 	SetDNS(string) error
 	SetSocksListenHost(string) error
 	SetSocksPort(int) error
+	SetSocksCredentials(user, password string) error
+	SetEngine(name, serviceURL, token string)
 	SetProviderToken(string)
 	SetDeviceID(string)
 	SetChannel(string)
@@ -45,9 +47,11 @@ type olcRTCOperation struct {
 }
 
 type OlcRTCBackend struct {
-	mu      sync.RWMutex
-	runtime olcRTCRuntime
-	active  *olcRTCOperation
+	mu         sync.RWMutex
+	runtime    olcRTCRuntime
+	newRuntime func() olcRTCRuntime
+	active     *olcRTCOperation
+	running    bool
 }
 
 func stopOlcRTCOperation(op *olcRTCOperation, runtime olcRTCRuntime) error {
@@ -62,7 +66,9 @@ func stopOlcRTCOperation(op *olcRTCOperation, runtime olcRTCRuntime) error {
 
 func NewOlcRTCBackend() *OlcRTCBackend {
 	return &OlcRTCBackend{
-		runtime: mobile.New(),
+		newRuntime: func() olcRTCRuntime {
+			return mobile.New()
+		},
 	}
 }
 
@@ -102,11 +108,11 @@ func (b *OlcRTCBackend) Connect(ctx context.Context, cfg Config) error {
 
 	b.mu.Lock()
 
-	if b.runtime == nil {
+	if b.runtime == nil && b.newRuntime == nil {
 		b.mu.Unlock()
 		return fmt.Errorf("olcrtc: runtime is nil")
 	}
-	if b.active != nil {
+	if b.active != nil || b.running {
 		b.mu.Unlock()
 		return fmt.Errorf("olcrtc: connection is already active")
 	}
@@ -139,6 +145,16 @@ func (b *OlcRTCBackend) Connect(ctx context.Context, cfg Config) error {
 		b.mu.Unlock()
 		return err
 	}
+
+	runtime := b.runtime
+	if b.newRuntime != nil {
+		runtime = b.newRuntime()
+	}
+	if runtime == nil {
+		b.mu.Unlock()
+		return fmt.Errorf("olcrtc: runtime factory returned nil")
+	}
+	b.runtime = runtime
 
 	setters := []struct {
 		name string
@@ -179,6 +195,15 @@ func (b *OlcRTCBackend) Connect(ctx context.Context, cfg Config) error {
 			return fmt.Errorf("olcrtc: set SOCKS port: %w", err)
 		}
 	}
+	if cfg.SOCKSUser != "" || cfg.SOCKSPassword != "" {
+		if err := b.runtime.SetSocksCredentials(cfg.SOCKSUser, cfg.SOCKSPassword); err != nil {
+			b.mu.Unlock()
+			return fmt.Errorf("olcrtc: set SOCKS credentials: %w", err)
+		}
+	}
+	if cfg.EngineName != "" || cfg.EngineURL != "" || cfg.EngineToken != "" {
+		b.runtime.SetEngine(cfg.EngineName, cfg.EngineURL, cfg.EngineToken)
+	}
 	if cfg.ProviderToken != "" {
 		b.runtime.SetProviderToken(cfg.ProviderToken)
 	}
@@ -205,7 +230,6 @@ func (b *OlcRTCBackend) Connect(ctx context.Context, cfg Config) error {
 	}
 
 	op := &olcRTCOperation{stopRequested: make(chan struct{})}
-	runtime := b.runtime
 	b.active = op
 	b.mu.Unlock()
 
@@ -241,6 +265,7 @@ func (b *OlcRTCBackend) Connect(ctx context.Context, cfg Config) error {
 				stopped = true
 			default:
 				b.active = nil
+				b.running = true
 			}
 		} else {
 			stopped = true
@@ -286,7 +311,14 @@ func (b *OlcRTCBackend) Close() error {
 	runtime := b.runtime
 
 	if op == nil {
+		if !olcRuntimeActive(runtime.State()) {
+			b.running = false
+			b.mu.Unlock()
+			return nil
+		}
+
 		err := runtime.Stop(defaultStopTimeout)
+		b.running = false
 		b.mu.Unlock()
 		if err != nil {
 			return fmt.Errorf("olcrtc: stop: %w", err)
@@ -299,10 +331,25 @@ func (b *OlcRTCBackend) Close() error {
 	})
 	b.mu.Unlock()
 
-	if err := stopOlcRTCOperation(op, runtime); err != nil {
+	err := stopOlcRTCOperation(op, runtime)
+
+	b.mu.Lock()
+	b.running = false
+	b.mu.Unlock()
+
+	if err != nil {
 		return fmt.Errorf("olcrtc: stop: %w", err)
 	}
 	return nil
+}
+
+func olcRuntimeActive(state string) bool {
+	switch state {
+	case "starting", "running", "stopping":
+		return true
+	default:
+		return false
+	}
 }
 
 func (b *OlcRTCBackend) State() State {

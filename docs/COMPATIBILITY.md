@@ -37,6 +37,14 @@ These restrictions are enforced by upstream validation:
 - `dion`: only `vp8channel`.
 - `ktalk`: only `datachannel`.
 
+## Direct engine configuration
+
+`EngineName`, `EngineURL`, and `EngineToken` are forwarded to the upstream
+Runtime through `SetEngine`. Upstream honours these values only for provider
+`none`; auth-backed providers select their engine from the provider flow.
+
+When provider `none` does not set `EngineName`, upstream uses `livekit`.
+
 ## Additional constraints
 
 - `wbstream` + `datachannel`: a guest token does not have

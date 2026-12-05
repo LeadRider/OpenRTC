@@ -7,10 +7,12 @@ type Backend interface {
 	// Name returns the transport implementation name.
 	Name() string
 
-	// Connect establishes a transport session.
+	// Connect establishes a transport session. It must return when ctx is
+	// canceled, including while waiting for the session to become ready.
 	Connect(ctx context.Context, config Config) error
 
-	// Close terminates the active transport session.
+	// Close terminates the active transport session. Repeated calls must be
+	// safe and must not stop an already stopped session again.
 	Close() error
 
 	// State returns the current transport state.

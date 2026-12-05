@@ -87,6 +87,26 @@ func TestConnectInvalidConfig(t *testing.T) {
 	}
 }
 
+func TestConnectNilContext(t *testing.T) {
+	backend := &mockBackend{}
+	manager, err := NewManager(backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = manager.Connect(nil, Config{Transport: "webrtc"})
+	if !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("expected ErrInvalidConfig, got %v", err)
+	}
+
+	if backend.connected {
+		t.Fatal("backend must not connect with a nil context")
+	}
+	if got := manager.Snapshot().State; got != StateIdle {
+		t.Fatalf("state = %s, want idle", got)
+	}
+}
+
 func TestConnectBackendError(t *testing.T) {
 	expectedErr := errors.New("connection failed")
 	backend := &mockBackend{connectErr: expectedErr}

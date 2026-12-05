@@ -10,17 +10,24 @@ import (
 )
 
 type fakeOlcRuntime struct {
-	provider  string
-	transport string
-	room      string
-	key       string
-	dns       string
-	host      string
-	port      int
-	token     string
-	device    string
-	channel   string
-	failovers []string
+	provider    string
+	transport   string
+	room        string
+	key         string
+	dns         string
+	host        string
+	port        int
+	socksUser   string
+	socksPass   string
+	socksCalls  int
+	engineName  string
+	engineURL   string
+	engineToken string
+	engineCalls int
+	token       string
+	device      string
+	channel     string
+	failovers   []string
 
 	started bool
 
@@ -43,6 +50,7 @@ type fakeOlcRuntime struct {
 	dnsErr       error
 	hostErr      error
 	portErr      error
+	socksErr     error
 	failoverErr  error
 }
 
@@ -73,6 +81,18 @@ func (f *fakeOlcRuntime) SetSocksListenHost(v string) error {
 func (f *fakeOlcRuntime) SetSocksPort(v int) error {
 	f.port = v
 	return f.portErr
+}
+func (f *fakeOlcRuntime) SetSocksCredentials(user, password string) error {
+	f.socksUser = user
+	f.socksPass = password
+	f.socksCalls++
+	return f.socksErr
+}
+func (f *fakeOlcRuntime) SetEngine(name, serviceURL, token string) {
+	f.engineName = name
+	f.engineURL = serviceURL
+	f.engineToken = token
+	f.engineCalls++
 }
 func (f *fakeOlcRuntime) SetProviderToken(v string) {
 	f.token = v
@@ -142,6 +162,8 @@ func TestOlcRTCBackendConnect(t *testing.T) {
 		DNS:           "1.1.1.1:53",
 		SOCKSHost:     "127.0.0.1",
 		SOCKSPort:     1081,
+		SOCKSUser:     "socks-user",
+		SOCKSPassword: "socks-pass",
 		FailoverRooms: []string{"room-2", "room-3"},
 		Timeout:       5 * time.Second,
 	}
@@ -163,6 +185,12 @@ func TestOlcRTCBackendConnect(t *testing.T) {
 		t.Fatal("network configuration was not passed to Runtime")
 	}
 
+	if runtime.socksCalls != 1 ||
+		runtime.socksUser != cfg.SOCKSUser ||
+		runtime.socksPass != cfg.SOCKSPassword {
+		t.Fatal("SOCKS credentials were not passed to Runtime")
+	}
+
 	if runtime.token != cfg.ProviderToken ||
 		runtime.device != cfg.DeviceID ||
 		runtime.channel != cfg.ChannelID {
@@ -179,6 +207,106 @@ func TestOlcRTCBackendConnect(t *testing.T) {
 
 	if got := backend.State(); got != StateConnected {
 		t.Fatalf("expected connected, got %s", got)
+	}
+}
+
+func TestOlcRTCBackendSocksCredentialsError(t *testing.T) {
+	expected := errors.New("credentials rejected")
+	runtime := &fakeOlcRuntime{socksErr: expected}
+	backend := newOlcRTCBackend(runtime)
+
+	err := backend.Connect(context.Background(), Config{
+		Provider:      "jitsi",
+		Transport:     "vp8channel",
+		KeyHex:        "0000000000000000000000000000000000000000000000000000000000000000",
+		SOCKSUser:     "user",
+		SOCKSPassword: "pass",
+	})
+
+	if !errors.Is(err, expected) {
+		t.Fatalf("expected SOCKS credentials error, got %v", err)
+	}
+	if runtime.socksCalls != 1 {
+		t.Fatalf("SetSocksCredentials called %d times, want 1", runtime.socksCalls)
+	}
+	if runtime.started {
+		t.Fatal("Runtime.Start must not be called after SOCKS credentials error")
+	}
+}
+
+func TestOlcRTCBackendDoesNotSetEmptyOptionalParameters(t *testing.T) {
+	runtime := &fakeOlcRuntime{}
+	backend := newOlcRTCBackend(runtime)
+
+	err := backend.Connect(context.Background(), Config{
+		Provider:  "jitsi",
+		Transport: "vp8channel",
+		KeyHex:    "0000000000000000000000000000000000000000000000000000000000000000",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if runtime.socksCalls != 0 {
+		t.Fatalf("SetSocksCredentials called %d times for empty credentials, want 0", runtime.socksCalls)
+	}
+	if runtime.engineCalls != 0 {
+		t.Fatalf("SetEngine called %d times for empty engine config, want 0", runtime.engineCalls)
+	}
+}
+
+func TestOlcRTCBackendProviderNoneWithoutEndpoint(t *testing.T) {
+	runtime := &fakeOlcRuntime{}
+	backend := newOlcRTCBackend(runtime)
+
+	err := backend.Connect(context.Background(), Config{
+		Provider:    "none",
+		Transport:   "vp8channel",
+		KeyHex:      "0000000000000000000000000000000000000000000000000000000000000000",
+		EngineName:  "livekit",
+		EngineURL:   "wss://engine.example.test",
+		EngineToken: "engine-token",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if runtime.room != "" {
+		t.Fatalf("SetRoom called with %q for provider none without endpoint", runtime.room)
+	}
+	if !runtime.started {
+		t.Fatal("Runtime.Start was not called")
+	}
+	if runtime.engineCalls != 1 ||
+		runtime.engineName != "livekit" ||
+		runtime.engineURL != "wss://engine.example.test" ||
+		runtime.engineToken != "engine-token" {
+		t.Fatal("engine configuration was not passed to Runtime")
+	}
+}
+
+func TestOlcRTCBackendEngineWithPartialConfiguration(t *testing.T) {
+	runtime := &fakeOlcRuntime{}
+	backend := newOlcRTCBackend(runtime)
+
+	err := backend.Connect(context.Background(), Config{
+		Provider:    "none",
+		Transport:   "vp8channel",
+		KeyHex:      "0000000000000000000000000000000000000000000000000000000000000000",
+		EngineToken: "engine-token",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if runtime.engineCalls != 1 {
+		t.Fatalf("SetEngine called %d times, want 1", runtime.engineCalls)
+	}
+	if runtime.engineName != "" || runtime.engineURL != "" {
+		t.Fatalf("unexpected engine defaults: name=%q url=%q", runtime.engineName, runtime.engineURL)
+	}
+	if runtime.engineToken != "engine-token" {
+		t.Fatalf("engine token = %q, want engine-token", runtime.engineToken)
 	}
 }
 
@@ -217,6 +345,34 @@ func TestOlcRTCBackendSetterError(t *testing.T) {
 
 	if runtime.started {
 		t.Fatal("Runtime must not start after setter error")
+	}
+}
+
+func TestOlcRTCBackendStartError(t *testing.T) {
+	expected := errors.New("start failed")
+	runtime := &fakeOlcRuntime{startErr: expected}
+	backend := newOlcRTCBackend(runtime)
+
+	err := backend.Connect(context.Background(), Config{
+		Provider:  "jitsi",
+		Transport: "vp8channel",
+		KeyHex:    "0000000000000000000000000000000000000000000000000000000000000000",
+	})
+
+	if !errors.Is(err, expected) {
+		t.Fatalf("expected start error, got %v", err)
+	}
+	if runtime.startCalls != 1 {
+		t.Fatalf("Runtime.Start called %d times, want 1", runtime.startCalls)
+	}
+
+	runtime.startErr = nil
+	if err := backend.Connect(context.Background(), Config{
+		Provider:  "jitsi",
+		Transport: "vp8channel",
+		KeyHex:    "0000000000000000000000000000000000000000000000000000000000000000",
+	}); err != nil {
+		t.Fatalf("Connect after start failure: %v", err)
 	}
 }
 
@@ -452,6 +608,157 @@ func TestOlcRTCBackendCloseCanBeCalledRepeatedly(t *testing.T) {
 
 	if err := backend.Close(); err != nil {
 		t.Fatalf("second Close failed: %v", err)
+	}
+
+	if runtime.stopCalls != 1 {
+		t.Fatalf("Runtime.Stop called %d times, want 1", runtime.stopCalls)
+	}
+}
+
+func TestOlcRTCBackendRejectsSecondConnectWhileRunning(t *testing.T) {
+	runtime := &fakeOlcRuntime{}
+	backend := newOlcRTCBackend(runtime)
+
+	cfg := Config{
+		Provider:  "jitsi",
+		Transport: "vp8channel",
+		KeyHex:    "0000000000000000000000000000000000000000000000000000000000000000",
+	}
+
+	if err := backend.Connect(context.Background(), cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	err := backend.Connect(context.Background(), cfg)
+	if err == nil {
+		t.Fatal("second Connect should be rejected while Runtime is running")
+	}
+	if !strings.Contains(err.Error(), "connection is already active") {
+		t.Fatalf("unexpected second Connect error: %v", err)
+	}
+	if runtime.startCalls != 1 {
+		t.Fatalf("Runtime.Start called %d times, want 1", runtime.startCalls)
+	}
+
+	if err := backend.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOlcRTCBackendCreatesFreshRuntimePerConnection(t *testing.T) {
+	var runtimes []*fakeOlcRuntime
+
+	backend := &OlcRTCBackend{
+		newRuntime: func() olcRTCRuntime {
+			runtime := &fakeOlcRuntime{}
+			runtimes = append(runtimes, runtime)
+			return runtime
+		},
+	}
+
+	first := Config{
+		Provider:      "jitsi",
+		Transport:     "vp8channel",
+		Endpoint:      "https://example.test/room-1",
+		KeyHex:        "0000000000000000000000000000000000000000000000000000000000000000",
+		SOCKSHost:     "127.0.0.1",
+		SOCKSPort:     1081,
+		SOCKSUser:     "user",
+		SOCKSPassword: "pass",
+		FailoverRooms: []string{"room-2"},
+	}
+
+	if err := backend.Connect(context.Background(), first); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	second := Config{
+		Provider:  "jitsi",
+		Transport: "vp8channel",
+		Endpoint:  "https://example.test/room-2",
+		KeyHex:    "0000000000000000000000000000000000000000000000000000000000000000",
+	}
+
+	if err := backend.Connect(context.Background(), second); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(runtimes) != 2 {
+		t.Fatalf("created %d runtimes, want 2", len(runtimes))
+	}
+	if runtimes[0].socksCalls != 1 || len(runtimes[0].failovers) != 1 {
+		t.Fatal("first connection did not receive its configuration")
+	}
+	if runtimes[1].socksCalls != 0 || len(runtimes[1].failovers) != 0 {
+		t.Fatal("second connection inherited configuration from the first runtime")
+	}
+	if runtimes[1].room != second.Endpoint {
+		t.Fatalf("second room = %q, want %q", runtimes[1].room, second.Endpoint)
+	}
+}
+
+func TestOlcRTCBackendCloseAfterRuntimeStopped(t *testing.T) {
+	runtime := &fakeOlcRuntime{}
+	backend := newOlcRTCBackend(runtime)
+
+	cfg := Config{
+		Provider:  "jitsi",
+		Transport: "vp8channel",
+		KeyHex:    "0000000000000000000000000000000000000000000000000000000000000000",
+	}
+
+	if err := backend.Connect(context.Background(), cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	runtime.state = "stopped"
+
+	if err := backend.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.stopCalls != 0 {
+		t.Fatalf("Runtime.Stop called %d times for an already stopped Runtime", runtime.stopCalls)
+	}
+
+	if err := backend.Connect(context.Background(), cfg); err != nil {
+		t.Fatalf("Connect after unexpected stop: %v", err)
+	}
+	if runtime.startCalls != 2 {
+		t.Fatalf("Runtime.Start called %d times, want 2", runtime.startCalls)
+	}
+}
+
+func TestOlcRTCBackendConnectAfterClose(t *testing.T) {
+	runtime := &fakeOlcRuntime{}
+	backend := newOlcRTCBackend(runtime)
+
+	cfg := Config{
+		Provider:  "jitsi",
+		Transport: "vp8channel",
+		KeyHex:    "0000000000000000000000000000000000000000000000000000000000000000",
+	}
+
+	if err := backend.Connect(context.Background(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.Connect(context.Background(), cfg); err != nil {
+		t.Fatalf("Connect after Close: %v", err)
+	}
+
+	if runtime.startCalls != 2 {
+		t.Fatalf("Runtime.Start called %d times, want 2", runtime.startCalls)
+	}
+	if runtime.stopCalls != 1 {
+		t.Fatalf("Runtime.Stop called %d times, want 1", runtime.stopCalls)
 	}
 }
 
