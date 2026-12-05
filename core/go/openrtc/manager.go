@@ -1,0 +1,135 @@
+package openrtc
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+)
+
+type Manager struct {
+	mu      sync.RWMutex
+	backend Backend
+	session Session
+	busy    bool
+}
+
+func NewManager(backend Backend) (*Manager, error) {
+	if backend == nil {
+		return nil, fmt.Errorf("openrtc: backend is nil")
+	}
+
+	return &Manager{
+		backend: backend,
+		session: Session{
+			State:     StateIdle,
+			UpdatedAt: time.Now(),
+		},
+	}, nil
+}
+
+func (m *Manager) Connect(ctx context.Context, config Config) error {
+	m.mu.Lock()
+
+	if m.busy || (m.session.State != StateIdle && m.session.State != StateFailed) {
+		m.mu.Unlock()
+		return fmt.Errorf("openrtc: session is busy or already active")
+	}
+
+	m.busy = true
+	m.session.State = StatePreparing
+	m.session.Error = ""
+	m.session.UpdatedAt = time.Now()
+	m.mu.Unlock()
+
+	defer func() {
+		m.mu.Lock()
+		m.busy = false
+		m.mu.Unlock()
+	}()
+
+	if err := ctx.Err(); err != nil {
+		m.setState(StateFailed, err.Error())
+		return err
+	}
+
+	if config.Transport == "" {
+		m.setState(StateFailed, "transport is required")
+		return ErrInvalidConfig
+	}
+
+	m.setState(StateConnecting, "")
+
+	if err := m.backend.Connect(ctx, config); err != nil {
+		m.setState(StateFailed, err.Error())
+		return err
+	}
+
+	now := time.Now()
+
+	m.mu.Lock()
+	m.session = Session{
+		ID:        fmt.Sprintf("session-%d", now.UnixNano()),
+		State:     StateConnected,
+		StartedAt: now,
+		UpdatedAt: now,
+	}
+	m.mu.Unlock()
+
+	return nil
+}
+
+func (m *Manager) Disconnect() error {
+	m.mu.Lock()
+
+	if m.busy {
+		m.mu.Unlock()
+		return fmt.Errorf("openrtc: session operation is in progress")
+	}
+
+	if m.session.State == StateIdle {
+		m.mu.Unlock()
+		return nil
+	}
+
+	m.busy = true
+	m.session.State = StateStopping
+	m.session.UpdatedAt = time.Now()
+	m.mu.Unlock()
+
+	defer func() {
+		m.mu.Lock()
+		m.busy = false
+		m.mu.Unlock()
+	}()
+
+	if err := m.backend.Close(); err != nil {
+		m.setState(StateFailed, err.Error())
+		return err
+	}
+
+	m.mu.Lock()
+	m.session = Session{
+		State:     StateIdle,
+		UpdatedAt: time.Now(),
+	}
+	m.mu.Unlock()
+
+	return nil
+}
+
+func (m *Manager) Snapshot() Session {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.session
+}
+
+func (m *Manager) setState(state State, message string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.session.State = state
+	m.session.Error = message
+	m.session.UpdatedAt = time.Now()
+}
