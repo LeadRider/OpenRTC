@@ -5,6 +5,27 @@ import (
 	"time"
 )
 
+var ErrProviderNotFound = errors.New("openrtc: provider not found")
+
+type SupportStatus string
+
+const (
+	SupportUnsupported SupportStatus = "unsupported"
+	SupportConditional SupportStatus = "conditional"
+	SupportUnverified  SupportStatus = "unverified"
+)
+
+type TransportInfo struct {
+	Name     string
+	Status   SupportStatus
+	Warnings []string
+}
+
+type ProviderInfo struct {
+	Name       string
+	Transports []TransportInfo
+}
+
 type State string
 
 const (
