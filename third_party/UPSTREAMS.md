@@ -125,3 +125,15 @@ All listed projects are currently research references or integration candidates.
 
 Date| Change
 2026-12-05| Initial upstream registry created
+
+## Audited olcRTC revision
+
+- Repository: https://github.com/ghostlane-project/olcrtc
+- Go module: github.com/openlibrecommunity/olcrtc
+- Branch: proofkit
+- Audited commit: 353c5eb0ea1f6f09e778c2a303ff13a3ad0998e3
+- Minimum Go version declared by upstream: 1.26.3
+
+The commit above is the exact upstream revision audited during
+initial OpenRTC integration research. It is not yet vendored or
+integrated into the OpenRTC Go module.
