@@ -15,6 +15,9 @@ type Backend interface {
 	// safe and must not stop an already stopped session again.
 	Close() error
 
-	// State returns the current transport state.
+	// State returns the current transport state. It must be safe to call
+	// concurrently with Connect and Close. A session that stops unexpectedly
+	// must eventually report StateIdle or StateFailed so the Manager can
+	// detect the transition.
 	State() State
 }

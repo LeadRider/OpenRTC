@@ -34,6 +34,7 @@ func TestManagerSnapshotContainsCompatibilityWarnings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(func() { _ = manager.Disconnect() })
 
 			err = manager.Connect(context.Background(), Config{
 				Provider:  tt.provider,
@@ -80,7 +81,7 @@ func TestManagerRejectsIncompatibleConfigBeforeBackendConnect(t *testing.T) {
 		t.Fatal("expected incompatible configuration error")
 	}
 
-	if backend.connected {
+	if backend.isConnected() {
 		t.Fatal("backend must not connect")
 	}
 

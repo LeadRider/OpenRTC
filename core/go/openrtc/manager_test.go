@@ -3,11 +3,14 @@ package openrtc
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 )
 
 type mockBackend struct {
+	mu sync.Mutex
+
 	connectErr error
 	connected  bool
 	closed     bool
@@ -18,6 +21,9 @@ func (b *mockBackend) Name() string {
 }
 
 func (b *mockBackend) Connect(ctx context.Context, config Config) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
 	if b.connectErr != nil {
 		return b.connectErr
 	}
@@ -27,16 +33,34 @@ func (b *mockBackend) Connect(ctx context.Context, config Config) error {
 }
 
 func (b *mockBackend) Close() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
 	b.closed = true
 	b.connected = false
 	return nil
 }
 
 func (b *mockBackend) State() State {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
 	if b.connected {
 		return StateConnected
 	}
 	return StateIdle
+}
+
+func (b *mockBackend) isConnected() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.connected
+}
+
+func (b *mockBackend) isClosed() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.closed
 }
 
 func TestNewManager(t *testing.T) {
@@ -52,6 +76,7 @@ func TestConnectSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = manager.Disconnect() })
 
 	config := Config{Transport: "webrtc"}
 
@@ -65,7 +90,7 @@ func TestConnectSuccess(t *testing.T) {
 		t.Fatalf("expected connected, got %s", session.State)
 	}
 
-	if !backend.connected {
+	if !backend.isConnected() {
 		t.Fatal("backend should be connected")
 	}
 }
@@ -99,7 +124,7 @@ func TestConnectNilContext(t *testing.T) {
 		t.Fatalf("expected ErrInvalidConfig, got %v", err)
 	}
 
-	if backend.connected {
+	if backend.isConnected() {
 		t.Fatal("backend must not connect with a nil context")
 	}
 	if got := manager.Snapshot().State; got != StateIdle {
@@ -150,7 +175,7 @@ func TestDisconnect(t *testing.T) {
 		t.Fatal("expected idle state")
 	}
 
-	if !backend.closed {
+	if !backend.isClosed() {
 		t.Fatal("backend should be closed")
 	}
 }
@@ -161,6 +186,7 @@ func TestDuplicateConnect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = manager.Disconnect() })
 
 	config := Config{Transport: "webrtc"}
 
@@ -211,6 +237,7 @@ func TestConcurrentConnectRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = manager.Disconnect() })
 
 	done := make(chan error, 1)
 
@@ -247,6 +274,7 @@ func TestDisconnectDuringConnectRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = manager.Disconnect() })
 
 	done := make(chan error, 1)
 

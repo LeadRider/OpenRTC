@@ -9,13 +9,14 @@ import (
 )
 
 const (
-	defaultReconnectPollInterval = 500 * time.Millisecond
-	defaultReconnectMinDelay     = time.Second
-	defaultReconnectMaxDelay     = 30 * time.Second
+	defaultMonitorPollInterval = 500 * time.Millisecond
+	defaultReconnectMinDelay   = time.Second
+	defaultReconnectMaxDelay   = 30 * time.Second
 )
 
-type reconnectOperation struct {
+type monitorOperation struct {
 	config       Config
+	reconnect    bool
 	cancel       context.CancelFunc
 	done         chan struct{}
 	pollInterval time.Duration
@@ -30,10 +31,10 @@ type Manager struct {
 	session Session
 	busy    bool
 
-	reconnect             *reconnectOperation
-	reconnectPollInterval time.Duration
-	reconnectMinDelay     time.Duration
-	reconnectMaxDelay     time.Duration
+	monitor             *monitorOperation
+	monitorPollInterval time.Duration
+	monitorMinDelay     time.Duration
+	monitorMaxDelay     time.Duration
 }
 
 func NewManager(backend Backend) (*Manager, error) {
@@ -54,11 +55,11 @@ func newManager(backend Backend, prober Prober) (*Manager, error) {
 	}
 
 	return &Manager{
-		backend:               backend,
-		prober:                prober,
-		reconnectPollInterval: defaultReconnectPollInterval,
-		reconnectMinDelay:     defaultReconnectMinDelay,
-		reconnectMaxDelay:     defaultReconnectMaxDelay,
+		backend:             backend,
+		prober:              prober,
+		monitorPollInterval: defaultMonitorPollInterval,
+		monitorMinDelay:     defaultReconnectMinDelay,
+		monitorMaxDelay:     defaultReconnectMaxDelay,
 		session: Session{
 			State:     StateIdle,
 			UpdatedAt: time.Now(),
@@ -73,7 +74,7 @@ func (m *Manager) Connect(ctx context.Context, config Config) error {
 
 	m.mu.Lock()
 
-	if m.busy || m.reconnect != nil ||
+	if m.busy || m.monitor != nil ||
 		(m.session.State != StateIdle && m.session.State != StateFailed) {
 		m.mu.Unlock()
 		return fmt.Errorf("openrtc: session is busy or already active")
@@ -134,9 +135,7 @@ func (m *Manager) Connect(ctx context.Context, config Config) error {
 		UpdatedAt: now,
 		Warnings:  warnings,
 	}
-	if config.Reconnect {
-		m.startReconnectLocked(config)
-	}
+	m.startMonitorLocked(config)
 	m.mu.Unlock()
 
 	return nil
@@ -150,8 +149,8 @@ func (m *Manager) Disconnect() error {
 		return fmt.Errorf("openrtc: session operation is in progress")
 	}
 
-	reconnect := m.reconnect
-	if m.session.State == StateIdle && reconnect == nil {
+	monitor := m.monitor
+	if m.session.State == StateIdle && monitor == nil {
 		m.mu.Unlock()
 		return nil
 	}
@@ -159,9 +158,9 @@ func (m *Manager) Disconnect() error {
 	m.busy = true
 	m.session.State = StateStopping
 	m.session.UpdatedAt = time.Now()
-	m.reconnect = nil
-	if reconnect != nil {
-		reconnect.cancel()
+	m.monitor = nil
+	if monitor != nil {
+		monitor.cancel()
 	}
 	m.mu.Unlock()
 
@@ -171,8 +170,8 @@ func (m *Manager) Disconnect() error {
 		m.mu.Unlock()
 	}()
 
-	if reconnect != nil {
-		<-reconnect.done
+	if monitor != nil {
+		<-monitor.done
 	}
 
 	if err := m.backend.Close(); err != nil {
@@ -190,36 +189,37 @@ func (m *Manager) Disconnect() error {
 	return nil
 }
 
-func (m *Manager) startReconnectLocked(config Config) {
-	pollInterval := m.reconnectPollInterval
+func (m *Manager) startMonitorLocked(config Config) {
+	pollInterval := m.monitorPollInterval
 	if pollInterval <= 0 {
-		pollInterval = defaultReconnectPollInterval
+		pollInterval = defaultMonitorPollInterval
 	}
 
-	minDelay := m.reconnectMinDelay
+	minDelay := m.monitorMinDelay
 	if minDelay <= 0 {
 		minDelay = defaultReconnectMinDelay
 	}
 
-	maxDelay := m.reconnectMaxDelay
+	maxDelay := m.monitorMaxDelay
 	if maxDelay < minDelay {
 		maxDelay = minDelay
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	op := &reconnectOperation{
+	op := &monitorOperation{
 		config:       config,
+		reconnect:    config.Reconnect,
 		cancel:       cancel,
 		done:         make(chan struct{}),
 		pollInterval: pollInterval,
 		minDelay:     minDelay,
 		maxDelay:     maxDelay,
 	}
-	m.reconnect = op
-	go m.reconnectLoop(ctx, op)
+	m.monitor = op
+	go m.monitorLoop(ctx, op)
 }
 
-func (m *Manager) reconnectLoop(ctx context.Context, op *reconnectOperation) {
+func (m *Manager) monitorLoop(ctx context.Context, op *monitorOperation) {
 	defer close(op.done)
 
 	ticker := time.NewTicker(op.pollInterval)
@@ -235,6 +235,11 @@ func (m *Manager) reconnectLoop(ctx context.Context, op *reconnectOperation) {
 		state := m.backend.State()
 		if state != StateIdle && state != StateFailed {
 			continue
+		}
+
+		if !op.reconnect {
+			m.markStopped(op)
+			return
 		}
 
 		if !m.markReconnecting(op) {
@@ -276,11 +281,11 @@ func (m *Manager) reconnectLoop(ctx context.Context, op *reconnectOperation) {
 	}
 }
 
-func (m *Manager) markReconnecting(op *reconnectOperation) bool {
+func (m *Manager) markReconnecting(op *monitorOperation) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.reconnect != op {
+	if m.monitor != op {
 		return false
 	}
 
@@ -290,11 +295,11 @@ func (m *Manager) markReconnecting(op *reconnectOperation) bool {
 	return true
 }
 
-func (m *Manager) markReconnected(op *reconnectOperation, warning error) bool {
+func (m *Manager) markReconnected(op *monitorOperation, warning error) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.reconnect != op {
+	if m.monitor != op {
 		return false
 	}
 
@@ -308,17 +313,38 @@ func (m *Manager) markReconnected(op *reconnectOperation, warning error) bool {
 	return true
 }
 
-func (m *Manager) markReconnectFailure(op *reconnectOperation, err error) {
+func (m *Manager) markReconnectFailure(op *monitorOperation, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.reconnect != op {
+	if m.monitor != op {
 		return
 	}
 
 	m.session.State = StateReconnecting
 	m.session.Error = err.Error()
 	m.session.UpdatedAt = time.Now()
+}
+
+func (m *Manager) markStopped(op *monitorOperation) {
+	closeErr := m.backend.Close()
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.monitor != op {
+		return
+	}
+
+	m.monitor = nil
+	m.session.State = StateFailed
+	m.session.UpdatedAt = time.Now()
+
+	message := "openrtc: backend stopped unexpectedly"
+	if closeErr != nil {
+		message = fmt.Sprintf("%s: %v", message, closeErr)
+	}
+	m.session.Error = message
 }
 
 func waitForReconnect(ctx context.Context, delay time.Duration) bool {

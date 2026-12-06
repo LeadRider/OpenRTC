@@ -153,7 +153,7 @@ DataChannel-based transport and media-carried transport are treated as distinct 
 
 ---
 
-ADR-009: Manager-Owned Reconnection
+ADR-009: Manager-Owned Supervision and Reconnection
 
 Status: Accepted
 
@@ -166,27 +166,34 @@ the `stopped` state. Upstream intentionally does not restart generations
 forever: the host application owns the outer retry loop and can re-evaluate
 the network between attempts.
 
+A host that only observes `Manager.Snapshot` would otherwise keep seeing
+`connected` after the backend has stopped, because nothing polls the backend
+unless reconnection is enabled.
+
 Decision:
 
-When `Config.Reconnect` is enabled, OpenRTC's Manager starts a supervised
-restart loop after the initial connection succeeds. If the backend leaves
-the connected state, the Manager:
+After the initial connection succeeds, OpenRTC's Manager always monitors the
+backend state. If the backend leaves the connected state:
 
-- reports `reconnecting`;
-- closes the failed backend state;
-- calls `Backend.Connect` again with the original configuration;
-- retries with bounded exponential backoff up to 30 seconds;
-- returns to `connected` without changing the session identity.
+- with `Config.Reconnect` enabled, the Manager reports `reconnecting`,
+  closes the failed backend state, calls `Backend.Connect` again with the
+  original configuration, retries with bounded exponential backoff up to
+  30 seconds, and returns to `connected` without changing the session
+  identity;
+- with `Config.Reconnect` disabled, the Manager reports `failed` with an
+  explanatory error and leaves the session available for a new explicit
+  `Connect`.
 
 `Disconnect` cancels an in-flight reconnect attempt before closing the
 backend. The caller's `Connect` context governs the initial connection only;
-the Manager owns the reconnect lifetime until `Disconnect`.
+the Manager owns the monitoring and reconnect lifetime until `Disconnect`.
 
 Rationale:
 
 - Does not duplicate upstream room failover inside a generation.
 - Uses the public Backend lifecycle instead of adding unsupported OlcRTC API.
 - Makes `Config.Reconnect` a real behavior rather than a no-op setting.
+- Prevents a stale `connected` state when automatic recovery is disabled.
 - Keeps reconnection bounded and cancellable on shutdown.
 
 Consequences:
@@ -194,6 +201,10 @@ Consequences:
 - A Backend must honor context cancellation while connecting.
 - A Backend must tolerate `Close` before each reconnect attempt and repeated
   `Close` calls.
+- A Backend must expose thread-safe `State` values that become `idle` or
+  `failed` when a session stops unexpectedly.
+- The Manager runs a supervision goroutine for every active session, even
+  when `Config.Reconnect` is disabled.
 - Detection latency includes polling the backend state; the default poll
   interval is 500 ms.
 

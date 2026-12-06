@@ -106,9 +106,9 @@ func newTestReconnectManager(t *testing.T, backend Backend) *Manager {
 		t.Fatal(err)
 	}
 
-	manager.reconnectPollInterval = 5 * time.Millisecond
-	manager.reconnectMinDelay = 5 * time.Millisecond
-	manager.reconnectMaxDelay = 20 * time.Millisecond
+	manager.monitorPollInterval = 5 * time.Millisecond
+	manager.monitorMinDelay = 5 * time.Millisecond
+	manager.monitorMaxDelay = 20 * time.Millisecond
 	return manager
 }
 
@@ -192,6 +192,36 @@ func TestManagerReconnectRetriesFailedAttempts(t *testing.T) {
 	}
 }
 
+func TestManagerConnectAfterStoppedBackendWithoutReconnect(t *testing.T) {
+	backend := newReconnectBackend()
+	manager := newTestReconnectManager(t, backend)
+
+	if err := manager.Connect(context.Background(), reconnectConfig(false)); err != nil {
+		t.Fatal(err)
+	}
+
+	backend.simulateStop()
+	waitForCondition(t, 2*time.Second, func() bool {
+		return manager.Snapshot().State == StateFailed
+	})
+
+	if err := manager.Connect(context.Background(), reconnectConfig(false)); err != nil {
+		t.Fatalf("Connect after stopped backend: %v", err)
+	}
+	if got := manager.Snapshot().State; got != StateConnected {
+		t.Fatalf("state after reconnect = %s, want connected", got)
+	}
+
+	connects, _ := backend.stats()
+	if connects != 2 {
+		t.Fatalf("Connect called %d times, want 2", connects)
+	}
+
+	if err := manager.Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestManagerDoesNotReconnectWhenDisabled(t *testing.T) {
 	backend := newReconnectBackend()
 	manager := newTestReconnectManager(t, backend)
@@ -201,7 +231,11 @@ func TestManagerDoesNotReconnectWhenDisabled(t *testing.T) {
 	}
 
 	backend.simulateStop()
-	time.Sleep(50 * time.Millisecond)
+
+	waitForCondition(t, 2*time.Second, func() bool {
+		session := manager.Snapshot()
+		return session.State == StateFailed && session.Error != ""
+	})
 
 	connects, _ := backend.stats()
 	if connects != 1 {

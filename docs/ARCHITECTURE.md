@@ -116,13 +116,18 @@ A connection session uses the following states:
 
 State transitions must be explicit and synchronized.
 
-When `Config.Reconnect` is enabled, the Go core supervises the outer
-restart loop. olcRTC handles reconnects inside a running generation and
-failover across configured rooms; OpenRTC restarts a stopped generation
-with bounded backoff until the session is disconnected.
+The Go core always supervises the active backend state. When
+`Config.Reconnect` is enabled, it restarts a stopped generation with bounded
+backoff until the session is disconnected. When reconnection is disabled, an
+unexpected backend stop moves the session to `failed` instead of leaving it
+in a stale `connected` state.
+
+olcRTC handles reconnects inside a running generation and failover across
+configured rooms; OpenRTC owns the outer restart loop.
 
 The caller's connection context controls the initial connection. The core
-owns the reconnect lifetime and cancels it during `Disconnect`.
+owns the supervision and reconnect lifetime and cancels it during
+`Disconnect`.
 
 5. Android Integration
 
