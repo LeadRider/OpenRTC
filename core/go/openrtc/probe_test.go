@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/openlibrecommunity/olcrtc/mobile"
 )
 
 type fakeProbeRuntime struct {
@@ -18,6 +20,9 @@ type fakeProbeRuntime struct {
 	checkErr  error
 	pingErr   error
 	setterErr error
+
+	protector    mobile.SocketProtector
+	protectCalls int
 
 	checkArgs []any
 	pingArgs  []any
@@ -34,6 +39,11 @@ func (f *fakeProbeRuntime) SetDNS(v string) error {
 func (f *fakeProbeRuntime) SetProviderToken(v string) { f.token = v }
 func (f *fakeProbeRuntime) SetDeviceID(v string)      { f.deviceID = v }
 func (f *fakeProbeRuntime) SetChannel(v string)       { f.channel = v }
+
+func (f *fakeProbeRuntime) SetProtector(p mobile.SocketProtector) {
+	f.protector = p
+	f.protectCalls++
+}
 
 func (f *fakeProbeRuntime) SetVP8Options(fps, batch int) error {
 	if f.setterErr != nil {

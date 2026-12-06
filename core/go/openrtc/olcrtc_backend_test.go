@@ -7,27 +7,31 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/openlibrecommunity/olcrtc/mobile"
 )
 
 type fakeOlcRuntime struct {
-	provider    string
-	transport   string
-	room        string
-	key         string
-	dns         string
-	host        string
-	port        int
-	socksUser   string
-	socksPass   string
-	socksCalls  int
-	engineName  string
-	engineURL   string
-	engineToken string
-	engineCalls int
-	token       string
-	device      string
-	channel     string
-	failovers   []string
+	provider     string
+	transport    string
+	room         string
+	key          string
+	dns          string
+	host         string
+	port         int
+	socksUser    string
+	socksPass    string
+	socksCalls   int
+	engineName   string
+	engineURL    string
+	engineToken  string
+	engineCalls  int
+	protector    mobile.SocketProtector
+	protectCalls int
+	token        string
+	device       string
+	channel      string
+	failovers    []string
 
 	started bool
 
@@ -93,6 +97,10 @@ func (f *fakeOlcRuntime) SetEngine(name, serviceURL, token string) {
 	f.engineURL = serviceURL
 	f.engineToken = token
 	f.engineCalls++
+}
+func (f *fakeOlcRuntime) SetProtector(p mobile.SocketProtector) {
+	f.protector = p
+	f.protectCalls++
 }
 func (f *fakeOlcRuntime) SetProviderToken(v string) {
 	f.token = v

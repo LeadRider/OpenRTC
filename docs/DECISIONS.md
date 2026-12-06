@@ -236,6 +236,55 @@ Consequences:
 
 ---
 
+ADR-011: Android Socket Protection
+
+Status: Accepted
+
+Context:
+
+Android `VpnService` routes packets by default. Sockets opened by the
+transport engine for provider authentication, DNS, and WebRTC traffic can be
+captured by the VPN and loop back into the tunnel. Android requires the host
+to protect such sockets with `VpnService.protect(fd)`.
+
+The pinned olcRTC revision exposes `mobile.SocketProtector` and
+`Runtime.SetProtector`. Upstream installs the callback process-wide and uses
+it from its network dialers.
+
+Decision:
+
+OpenRTC exposes a `SocketProtector` interface,
+`OlcRTCBackend.SetProtector`, and `OlcRTCProber.SetProtector`. The backend
+installs the protector on the active Runtime immediately and on every fresh
+Runtime before `Start`, so managed reconnection keeps the same protection.
+The prober installs it before each isolated diagnostic Runtime. Because
+olcRTC protection is process-wide, a callback installed by either component
+also applies to Runtimes created later by the other.
+
+Passing nil to the backend clears protection on the active Runtime. Before
+any Runtime has been created, nil only prevents this backend from installing
+a protector; it does not reach into another component's process-wide
+callback. Passing nil to the prober only prevents that prober from installing
+a protector on future diagnostic runs.
+
+Rationale:
+
+- Matches the verified upstream API instead of emulating socket protection.
+- Prevents transport traffic from being routed back into the VPN tunnel.
+- Keeps Android-specific behavior in the olcRTC adapter.
+- Applies automatically to reconnects and fresh Runtimes.
+
+Consequences:
+
+- The Android host must adapt `VpnService.protect` to `SocketProtector`.
+- `Protect` must be safe for concurrent use.
+- A false result surfaces as an upstream dial error.
+- The host should install the protector before the first `Connect` or
+  diagnostic run.
+- Non-Android hosts can leave socket protection unconfigured.
+
+---
+
 Future Decisions
 
 New architectural decisions should be added as numbered ADR entries.

@@ -129,6 +129,13 @@ The caller's connection context controls the initial connection. The core
 owns the supervision and reconnect lifetime and cancels it during
 `Disconnect`.
 
+The olcRTC adapter exposes Android socket protection through
+`SocketProtector`. The host adapts `VpnService.protect(fd)` and installs it
+with `OlcRTCBackend.SetProtector` before connecting, or with
+`OlcRTCProber.SetProtector` before running diagnostics. The adapter applies
+the protector to the current Runtime, to every fresh Runtime created for a
+reconnect, and to each isolated diagnostic Runtime.
+
 5. Android Integration
 
 The Android application communicates with the Go core through a narrow, well-defined interface.

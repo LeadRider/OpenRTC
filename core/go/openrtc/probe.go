@@ -2,6 +2,7 @@ package openrtc
 
 import (
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/openlibrecommunity/olcrtc/mobile"
@@ -46,6 +47,7 @@ type olcRTCProbeRuntime interface {
 	SetProviderToken(string)
 	SetDeviceID(string)
 	SetChannel(string)
+	SetProtector(mobile.SocketProtector)
 	SetVP8Options(int, int) error
 
 	Check(string, string, string, string, string, int, int, int, int) (int64, error)
@@ -54,7 +56,9 @@ type olcRTCProbeRuntime interface {
 
 // OlcRTCProber runs isolated RTC diagnostics.
 type OlcRTCProber struct {
+	mu         sync.RWMutex
 	newRuntime func() olcRTCProbeRuntime
+	protector  SocketProtector
 }
 
 // NewOlcRTCProber creates a diagnostic runner.
@@ -68,6 +72,15 @@ func NewOlcRTCProber() *OlcRTCProber {
 
 func newOlcRTCProber(factory func() olcRTCProbeRuntime) *OlcRTCProber {
 	return &OlcRTCProber{newRuntime: factory}
+}
+
+// SetProtector installs Android VpnService socket protection for future
+// diagnostic runtimes. A nil protector does not clear an existing process-wide
+// callback installed by another OpenRTC component.
+func (p *OlcRTCProber) SetProtector(protector SocketProtector) {
+	p.mu.Lock()
+	p.protector = protector
+	p.mu.Unlock()
 }
 
 func (p *OlcRTCProber) configure(cfg ProbeConfig) (olcRTCProbeRuntime, error) {
@@ -86,6 +99,13 @@ func (p *OlcRTCProber) configure(cfg ProbeConfig) (olcRTCProbeRuntime, error) {
 	runtime := p.newRuntime()
 	if runtime == nil {
 		return nil, fmt.Errorf("olcrtc probe: runtime is nil")
+	}
+
+	p.mu.RLock()
+	protector := p.protector
+	p.mu.RUnlock()
+	if protector != nil {
+		runtime.SetProtector(protector)
 	}
 
 	if cfg.DNS != "" {

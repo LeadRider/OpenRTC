@@ -27,6 +27,7 @@ type olcRTCRuntime interface {
 	SetSocksPort(int) error
 	SetSocksCredentials(user, password string) error
 	SetEngine(name, serviceURL, token string)
+	SetProtector(mobile.SocketProtector)
 	SetProviderToken(string)
 	SetDeviceID(string)
 	SetChannel(string)
@@ -50,6 +51,7 @@ type OlcRTCBackend struct {
 	mu         sync.RWMutex
 	runtime    olcRTCRuntime
 	newRuntime func() olcRTCRuntime
+	protector  SocketProtector
 	active     *olcRTCOperation
 	running    bool
 }
@@ -78,6 +80,21 @@ func newOlcRTCBackend(runtime olcRTCRuntime) *OlcRTCBackend {
 
 func (b *OlcRTCBackend) Name() string {
 	return "olcrtc"
+}
+
+// SetProtector installs Android VpnService socket protection for the current
+// and future runtimes. olcRTC keeps protection process-wide, so diagnostic
+// runtimes in the same process inherit it as well. Passing nil clears the
+// protector when a runtime is available.
+func (b *OlcRTCBackend) SetProtector(protector SocketProtector) {
+	b.mu.Lock()
+	b.protector = protector
+	runtime := b.runtime
+	b.mu.Unlock()
+
+	if runtime != nil {
+		runtime.SetProtector(protector)
+	}
 }
 
 func readyTimeoutMillis(timeout time.Duration) (int, error) {
@@ -155,6 +172,9 @@ func (b *OlcRTCBackend) Connect(ctx context.Context, cfg Config) error {
 		return fmt.Errorf("olcrtc: runtime factory returned nil")
 	}
 	b.runtime = runtime
+	if b.protector != nil {
+		runtime.SetProtector(b.protector)
+	}
 
 	setters := []struct {
 		name string
