@@ -26,6 +26,7 @@ type olcRTCRuntime interface {
 	SetSocksListenHost(string) error
 	SetSocksPort(int) error
 	SetSocksCredentials(user, password string) error
+	SetUDP(bool)
 	SetEngine(name, serviceURL, token string)
 	SetProtector(mobile.SocketProtector)
 	SetProviderToken(string)
@@ -221,6 +222,9 @@ func (b *OlcRTCBackend) Connect(ctx context.Context, cfg Config) error {
 			return fmt.Errorf("olcrtc: set SOCKS credentials: %w", err)
 		}
 	}
+	// tun2socks sends DNS and other UDP flows through the SOCKS5 listener.
+	// Upstream keeps the UDP relay off by default.
+	b.runtime.SetUDP(true)
 	if cfg.EngineName != "" || cfg.EngineURL != "" || cfg.EngineToken != "" {
 		b.runtime.SetEngine(cfg.EngineName, cfg.EngineURL, cfg.EngineToken)
 	}

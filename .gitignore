@@ -1,1 +1,14 @@
 /build/
+
+# Android / Gradle
+android/.gradle/
+android/local.properties
+android/app/build/
+android/build/
+android/app/libs/*.aar
+android/app/libs/*-sources.jar
+*.iml
+.idea/
+
+# Go
+core/go/openrtc.test

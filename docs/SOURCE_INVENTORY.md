@@ -16,7 +16,8 @@ All dependencies must undergo technical and license review before integration.
 - Language: Go
 - License: Apache-2.0
 - Purpose: Encrypted TCP-over-WebRTC transport engine.
-- Status: Under evaluation.
+- Status: Integrated as a pinned Go module dependency
+  (`v0.17.1-0.20261203214610-353c5eb0ea1f`).
 - Priority: High.
 
 Areas to investigate:
@@ -110,6 +111,33 @@ Areas to investigate:
 
 Important: DataChannel and video/media-carried transport are different transport modes. OpenRTC must represent them explicitly.
 
+3.2 tun2socks
+
+- Repository: https://github.com/xjasonlyu/tun2socks
+- Language: Go.
+- License: MIT.
+- Purpose: TUN-to-SOCKS5 packet forwarding.
+- Status: Integrated as `github.com/xjasonlyu/tun2socks/v2` `v2.7.0`.
+- Priority: High.
+
+Areas to investigate:
+
+- Userspace TCP/IP stack behavior.
+- TCP and UDP forwarding.
+- SOCKS5 authentication.
+- Android TUN descriptor compatibility.
+- Shutdown and descriptor ownership.
+
+3.3 gVisor
+
+- Repository: https://github.com/google/gvisor
+- Language: Go.
+- License: Apache-2.0.
+- Purpose: Userspace network stack used by tun2socks.
+- Status: Integrated transitively, pinned to
+  `v0.0.0-20260701204157-69c2d17aea96`.
+- Priority: High.
+
 ---
 
 4. License Policy
@@ -148,13 +176,16 @@ GPL and non-commercial-only components must not be copied into the project witho
 6. Current Inventory Status
 
 Project| Role| Status
-ghostlane-project/olcrtc| Primary transport candidate| Under evaluation
+ghostlane-project/olcrtc| Primary transport engine| Integrated Go module dependency
+xjasonlyu/tun2socks| TUN-to-SOCKS5 forwarding| Integrated Go module dependency
+google/gvisor| Userspace network stack| Integrated transitive dependency
 webrtc-rs/webrtc| Rust WebRTC reference| Research
 olcOS/olcos-android| Android architecture reference| Research
 olcOS/olcos-core| Go core reference| Research
 kulikov0/whitelist-bypass| WebRTC tunneling reference| Research
 
-No third-party source code is currently vendored in OpenRTC.
+No third-party source code is currently vendored in OpenRTC. Dependencies are
+consumed through Go modules and Gradle.
 
 ---
 
@@ -171,4 +202,4 @@ For every new dependency, record:
 - Local modifications.
 - Known security or compatibility concerns.
 
-Last updated: 2026-12-05.
+Last updated: 2026-12-06.

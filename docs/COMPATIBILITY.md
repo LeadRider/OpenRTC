@@ -50,6 +50,13 @@ When provider `none` does not set `EngineName`, upstream uses `livekit`.
 `GetProviderInfo` exposes the engine selected by each auth-backed provider.
 Provider `none` reports an empty engine because the caller selects it.
 
+## UDP relay
+
+The OpenRTC adapter calls `SetUDP(true)` before starting every session. Upstream
+keeps the SOCKS5 UDP ASSOCIATE relay disabled by default, but tun2socks needs it
+for DNS and other datagram flows. Provider and server support for the upstream
+datagram lane still determines whether UDP works end to end.
+
 ## Additional constraints
 
 - `wbstream` + `datachannel`: a guest token does not have

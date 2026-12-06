@@ -24,7 +24,7 @@ transport backends.
 
 ## Architecture
 
-Planned architecture:
+Data path:
 
 ``` text
 Android Application
@@ -35,7 +35,7 @@ Android Application
         |
        TUN
         |
-    tun2socks
+ Go tun2socks (gVisor)
         |
    SOCKS5 interface
         |
@@ -46,7 +46,9 @@ Android Application
       WebRTC
 ```
 
-The architecture is under development and may change.
+The Android service owns the TUN interface. The Go core owns the packet engine
+and the transport session. See `docs/ARCHITECTURE.md` for component
+responsibilities and lifecycle details.
 
 ## Technology stack
 
@@ -69,8 +71,7 @@ https://github.com/LeadRider/OpenRTC
 
 ### olcRTC
 
-Upstream WebRTC transport implementation being evaluated for
-integration:
+Upstream WebRTC transport implementation used by the Go core:
 
 https://github.com/ghostlane-project/olcrtc
 
@@ -78,25 +79,57 @@ Go module:
 
 https://github.com/openlibrecommunity/olcrtc
 
-OpenRTC is an independent project. olcRTC is an upstream dependency
-candidate, not a fork of OpenRTC. Its original license and copyright
-notices remain applicable to its code.
+OpenRTC is an independent project. olcRTC is an upstream dependency, not a
+fork of OpenRTC. Its original license and copyright notices remain applicable
+to its code.
 
 ## Repository structure
 
 ``` text
 OpenRTC/
+├── android/                 Kotlin + Jetpack Compose application
+│   └── app/
+│       └── src/main/java/com/leadrider/openrtc/
+│           ├── data/        configuration model and persistence
+│           ├── ui/          Compose screens and theme
+│           └── vpn/         VpnService and connection controller
 ├── core/
 │   └── go/
-│       ├── mobileapi/   gomobile-compatible facade
-│       └── openrtc/     transport core
+│       ├── mobileapi/       gomobile-compatible facade
+│       ├── openrtc/         transport core
+│       └── tun2socks/       TUN-to-SOCKS5 packet engine
 ├── docs/
-├── scripts/             AAR build helper
+├── scripts/                 AAR build helper
 ├── third_party/
 └── README.md
 ```
 
-See `docs/ANDROID.md` for the gomobile facade and AAR build.
+See `docs/ANDROID.md` for the gomobile facade and Android app build, and
+`docs/TESTING.md` for the automated and on-device test procedures.
+
+## Quick start
+
+Build the Go core and its tests:
+
+```bash
+cd core/go
+go test ./...
+```
+
+Build the Android debug APK (requires JDK 17, Android SDK 35, NDK, and
+`gomobile`):
+
+```bash
+export ANDROID_HOME=/path/to/android-sdk
+export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018
+scripts/build-android-aar.sh   # writes build/openrtc-mobile.aar
+cp build/openrtc-mobile.aar android/app/libs/
+cd android
+./gradlew :app:assembleDebug
+```
+
+The Gradle `buildGoAar` task can also build the AAR automatically when
+`android/app/libs/openrtc-mobile.aar` is missing.
 
 ## Development status
 
@@ -106,10 +139,11 @@ See `docs/ANDROID.md` for the gomobile facade and AAR build.
 -   [x] Initial Go Core tests
 -   [x] olcRTC upstream source audit
 -   [x] gomobile facade and AAR build
--   [ ] Android VPN service
--   [ ] TUN-to-SOCKS5 integration
--   [ ] WebRTC transport integration
--   [ ] End-to-end testing
+-   [x] Android VPN service
+-   [x] TUN-to-SOCKS5 integration
+-   [x] WebRTC transport integration
+-   [x] End-to-end testing (automated TCP and UDP packet paths; manual
+        device checklist in `docs/TESTING.md`)
 
 ## License
 

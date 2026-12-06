@@ -22,6 +22,7 @@ type fakeOlcRuntime struct {
 	socksUser    string
 	socksPass    string
 	socksCalls   int
+	udp          bool
 	engineName   string
 	engineURL    string
 	engineToken  string
@@ -91,6 +92,9 @@ func (f *fakeOlcRuntime) SetSocksCredentials(user, password string) error {
 	f.socksPass = password
 	f.socksCalls++
 	return f.socksErr
+}
+func (f *fakeOlcRuntime) SetUDP(enabled bool) {
+	f.udp = enabled
 }
 func (f *fakeOlcRuntime) SetEngine(name, serviceURL, token string) {
 	f.engineName = name
@@ -197,6 +201,10 @@ func TestOlcRTCBackendConnect(t *testing.T) {
 		runtime.socksUser != cfg.SOCKSUser ||
 		runtime.socksPass != cfg.SOCKSPassword {
 		t.Fatal("SOCKS credentials were not passed to Runtime")
+	}
+
+	if !runtime.udp {
+		t.Fatal("UDP relay was not enabled for the tun2socks packet path")
 	}
 
 	if runtime.token != cfg.ProviderToken ||

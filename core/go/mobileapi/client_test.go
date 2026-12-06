@@ -3,11 +3,14 @@ package mobileapi
 import (
 	"context"
 	"errors"
+	"net"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/LeadRider/OpenRTC/core/go/openrtc"
+	"github.com/LeadRider/OpenRTC/core/go/tun2socks"
 )
 
 type fakeBackend struct {
@@ -177,6 +180,36 @@ func TestClientConnectAndSnapshot(t *testing.T) {
 	}
 }
 
+func TestClientConnectPicksEphemeralSOCKSPort(t *testing.T) {
+	backend := &fakeBackend{state: openrtc.StateIdle}
+	client, err := newClient(backend, &fakeProber{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := client.Connect(&Config{
+		Provider:  "jitsi",
+		Transport: "vp8channel",
+		KeyHex:    "key",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Disconnect() })
+
+	got, _ := backend.snapshot()
+	if got.SOCKSPort == 0 {
+		t.Fatal("Connect did not choose an ephemeral SOCKS port")
+	}
+
+	client.mu.Lock()
+	address := client.socksAddr
+	client.mu.Unlock()
+	want := net.JoinHostPort("127.0.0.1", strconv.Itoa(got.SOCKSPort))
+	if address != want {
+		t.Fatalf("socks address = %q, want %q", address, want)
+	}
+}
+
 func TestClientRejectsNilConfig(t *testing.T) {
 	client, err := newClient(&fakeBackend{state: openrtc.StateIdle}, &fakeProber{})
 	if err != nil {
@@ -273,6 +306,9 @@ func TestClientCheckAndPing(t *testing.T) {
 		check.Room != "room-1" {
 		t.Fatalf("Check config = %+v", check)
 	}
+	if check.SOCKSPort == 0 {
+		t.Fatal("Check did not choose an ephemeral SOCKS port")
+	}
 
 	pingConfig := &ProbeConfig{
 		Provider:  "ktalk",
@@ -293,6 +329,9 @@ func TestClientCheckAndPing(t *testing.T) {
 	if ping.PingURL != pingConfig.PingURL {
 		t.Fatalf("Ping config = %+v", ping)
 	}
+	if ping.SOCKSPort == 0 {
+		t.Fatal("Ping did not choose an ephemeral SOCKS port")
+	}
 	if check.Timeout != 2*time.Second {
 		t.Fatal("Ping changed the previous Check config")
 	}
@@ -311,5 +350,158 @@ func TestClientPropagatesProbeErrors(t *testing.T) {
 	}
 	if _, err := client.Ping(&ProbeConfig{}); !errors.Is(err, expected) {
 		t.Fatalf("Ping error = %v", err)
+	}
+}
+
+type fakeTunnel struct {
+	mu      sync.Mutex
+	stopped bool
+	stopErr error
+}
+
+func (t *fakeTunnel) Stop() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.stopped = true
+	return t.stopErr
+}
+
+func (t *fakeTunnel) isStopped() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.stopped
+}
+
+func TestClientStartTun2SocksUsesActiveSOCKSEndpoint(t *testing.T) {
+	backend := &fakeBackend{state: openrtc.StateIdle}
+	client, err := newClient(backend, &fakeProber{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tunnel := &fakeTunnel{}
+	var got tun2socks.Config
+	client.startTunnel = func(cfg tun2socks.Config) (tun2socksEngine, error) {
+		got = cfg
+		return tunnel, nil
+	}
+
+	if err := client.Connect(&Config{
+		Provider:      "jitsi",
+		Transport:     "vp8channel",
+		KeyHex:        "key",
+		SOCKSHost:     "127.0.0.1",
+		SOCKSPort:     1081,
+		SOCKSUser:     "user",
+		SOCKSPassword: "pass",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Disconnect() })
+
+	if err := client.StartTun2Socks(7, 1400); err != nil {
+		t.Fatal(err)
+	}
+
+	if got.FD != 7 || got.MTU != 1400 {
+		t.Fatalf("tun2socks config = %+v", got)
+	}
+	if got.SOCKSAddr != "127.0.0.1:1081" ||
+		got.SOCKSUser != "user" ||
+		got.SOCKSPassword != "pass" {
+		t.Fatalf("SOCKS settings were not forwarded: %+v", got)
+	}
+
+	if err := client.StartTun2Socks(8, 1500); err == nil {
+		t.Fatal("expected duplicate StartTun2Socks to fail")
+	}
+
+	if err := client.StopTun2Socks(); err != nil {
+		t.Fatal(err)
+	}
+	if !tunnel.isStopped() {
+		t.Fatal("tunnel was not stopped")
+	}
+	if err := client.StopTun2Socks(); err != nil {
+		t.Fatalf("second StopTun2Socks: %v", err)
+	}
+}
+
+func TestClientStartTun2SocksRequiresConnect(t *testing.T) {
+	client, err := newClient(&fakeBackend{state: openrtc.StateIdle}, &fakeProber{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.startTunnel = func(tun2socks.Config) (tun2socksEngine, error) {
+		t.Fatal("starter must not be called before Connect")
+		return nil, nil
+	}
+
+	if err := client.StartTun2Socks(3, 1500); err == nil {
+		t.Fatal("expected StartTun2Socks before Connect to fail")
+	}
+}
+
+func TestClientStartTun2SocksPropagatesError(t *testing.T) {
+	client, err := newClient(&fakeBackend{state: openrtc.StateIdle}, &fakeProber{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Connect(&Config{
+		Provider:  "jitsi",
+		Transport: "vp8channel",
+		KeyHex:    "key",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Disconnect() })
+
+	expected := errors.New("start failed")
+	client.startTunnel = func(tun2socks.Config) (tun2socksEngine, error) {
+		return nil, expected
+	}
+
+	if err := client.StartTun2Socks(3, 1500); !errors.Is(err, expected) {
+		t.Fatalf("error = %v, want %v", err, expected)
+	}
+}
+
+func TestClientDisconnectStopsTun2Socks(t *testing.T) {
+	backend := &fakeBackend{state: openrtc.StateIdle}
+	client, err := newClient(backend, &fakeProber{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tunnel := &fakeTunnel{}
+	client.startTunnel = func(tun2socks.Config) (tun2socksEngine, error) {
+		return tunnel, nil
+	}
+
+	if err := client.Connect(&Config{
+		Provider:  "jitsi",
+		Transport: "vp8channel",
+		KeyHex:    "key",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.StartTun2Socks(9, 1500); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if !tunnel.isStopped() {
+		t.Fatal("Disconnect did not stop tun2socks")
+	}
+	if got := client.Snapshot().State; got != StateIdle {
+		t.Fatalf("state = %q, want idle", got)
+	}
+}
+
+func TestDefaultSOCKSEndpoint(t *testing.T) {
+	host, port := defaultSOCKSEndpoint(openrtc.Config{})
+	if host != "127.0.0.1" || port != 1080 {
+		t.Fatalf("defaults = %s:%d", host, port)
 	}
 }

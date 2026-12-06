@@ -12,14 +12,19 @@ case "$OUT" in
 	*) OUT="$(pwd)/$OUT" ;;
 esac
 
+GOBIN=$(go env GOPATH)/bin
+if [[ -d "$GOBIN" ]]; then
+	export PATH="$GOBIN:$PATH"
+fi
+
 if ! command -v gomobile >/dev/null 2>&1; then
-	GOBIN=$(go env GOPATH)/bin
-	if [[ -x "$GOBIN/gomobile" ]]; then
-		export PATH="$GOBIN:$PATH"
-	else
-		echo "gomobile is not installed; run: go install golang.org/x/mobile/cmd/gomobile@latest" >&2
-		exit 1
-	fi
+	echo "gomobile is not installed; run: go install golang.org/x/mobile/cmd/gomobile@latest" >&2
+	exit 1
+fi
+
+if ! command -v gobind >/dev/null 2>&1; then
+	echo "gobind is not installed; run: go install golang.org/x/mobile/cmd/gobind@latest" >&2
+	exit 1
 fi
 
 if [[ -z "${ANDROID_HOME:-}" ]]; then

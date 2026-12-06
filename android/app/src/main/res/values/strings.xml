@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">OpenRTC</string>
+    <string name="notification_channel_name">VPN connection</string>
+    <string name="notification_channel_description">OpenRTC VPN status</string>
+    <string name="notification_connecting">Connecting…</string>
+    <string name="notification_connected">OpenRTC is connected</string>
+    <string name="notification_disconnect">Disconnect</string>
+</resources>

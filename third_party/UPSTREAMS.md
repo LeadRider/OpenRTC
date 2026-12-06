@@ -20,7 +20,8 @@ olcRTC
 - Language: Go
 - License: Apache-2.0 (verify exact revision)
 - Purpose: WebRTC-based transport engine.
-- Integration status: Planned / under evaluation.
+- Integration status: Integrated as a Go module dependency, pinned to
+  `v0.17.1-0.20261203214610-353c5eb0ea1f`.
 - Local modifications: None.
 
 webrtc-rs
@@ -57,6 +58,37 @@ whitelist-bypass
 - License: MIT (verify exact revision).
 - Purpose: WebRTC tunneling architecture reference.
 - Integration status: Research only.
+- Local modifications: None.
+
+tun2socks
+
+- Repository: https://github.com/xjasonlyu/tun2socks
+- Language: Go
+- License: MIT
+- Purpose: TUN-to-SOCKS5 packet forwarding.
+- Integration status: Integrated as `github.com/xjasonlyu/tun2socks/v2`
+  `v2.7.0`.
+- Local modifications: None.
+
+gVisor
+
+- Repository: https://github.com/google/gvisor
+- Language: Go
+- License: Apache-2.0
+- Purpose: Userspace TCP/IP stack used by tun2socks.
+- Integration status: Integrated as a transitive dependency, pinned to
+  `v0.0.0-20260701204157-69c2d17aea96`.
+- Local modifications: None.
+
+AndroidX, Jetpack Compose, Kotlin
+
+- Repositories: https://github.com/androidx/androidx,
+  https://github.com/JetBrains/compose-multiplatform,
+  https://github.com/JetBrains/kotlin
+- Language: Kotlin / Java
+- License: Apache-2.0
+- Purpose: Android application UI and lifecycle support.
+- Integration status: Integrated as Gradle dependencies in `android/`.
 - Local modifications: None.
 
 3. Required Information
@@ -119,12 +151,15 @@ Do not copy entire upstream repositories into this directory unless there is a s
 
 No third-party source code has been vendored into OpenRTC.
 
-All listed projects are currently research references or integration candidates.
+olcRTC, tun2socks, and gVisor are consumed as pinned Go module dependencies.
+AndroidX, Jetpack Compose, and Kotlin are consumed as Gradle dependencies.
+The remaining listed projects are research references.
 
 8. Change Log
 
 Date| Change
 2026-12-05| Initial upstream registry created
+2026-12-06| Recorded olcRTC integration, tun2socks, gVisor, and Android UI dependencies
 
 ## Audited olcRTC revision
 
@@ -135,5 +170,6 @@ Date| Change
 - Minimum Go version declared by upstream: 1.26.3
 
 The commit above is the exact upstream revision audited during
-initial OpenRTC integration research. It is not yet vendored or
-integrated into the OpenRTC Go module.
+initial OpenRTC integration research. It is now pinned by the `replace`
+directive in `core/go/go.mod` and consumed as a module dependency; no upstream
+source is vendored.

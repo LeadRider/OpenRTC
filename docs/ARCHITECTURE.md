@@ -44,10 +44,27 @@ Responsibilities:
 - Transport lifecycle management.
 - Configuration validation.
 - Packet pipeline coordination.
+- TUN-to-SOCKS5 forwarding.
 - Error handling and reconnection.
 - Integration with transport adapters.
 
-Go is the primary networking core.
+Go is the primary networking core. The `openrtc` package owns transport
+sessions and the `tun2socks` package owns the userspace packet stack.
+
+tun2socks
+
+Technology: `github.com/xjasonlyu/tun2socks/v2` with the gVisor userspace
+network stack.
+
+Responsibilities:
+
+- Read IP packets from the Android TUN descriptor.
+- Terminate TCP and UDP flows in userspace.
+- Dial the olcRTC loopback SOCKS5 listener for every flow.
+- Write return packets back to the TUN descriptor.
+
+The engine owns the TUN descriptor for its lifetime and requires it to be in
+blocking mode.
 
 Transport Layer
 
@@ -85,8 +102,11 @@ Android Network Stack
         v
 Android VpnService
         |
+        v  detached fd + MTU
+Go tun2socks (gVisor stack)
+        |
         v
-     Go Core
+SOCKS5 listener (127.0.0.1)
         |
         v
 Transport Adapter
@@ -100,7 +120,18 @@ Transport Adapter
         v
      Remote Peer
 
-Incoming traffic follows the reverse path.
+Incoming traffic follows the reverse path: the SOCKS5 listener returns bytes to
+the gVisor stack, which writes IP packets to the TUN descriptor and the Android
+network stack delivers them to applications.
+
+The VpnService owns the Android TUN interface and the foreground notification.
+The Go engine owns the descriptor after `startTun2Socks`. The transport opens
+its provider, DNS, and WebRTC sockets through the Android socket protector so
+they bypass the tunnel and do not loop back into tun2socks.
+
+The olcRTC adapter enables the upstream SOCKS5 UDP relay before starting a
+session. Upstream keeps it off by default; tun2socks needs it for DNS and other
+datagram flows.
 
 4. Session Lifecycle
 
@@ -144,12 +175,23 @@ only bindable primitives, strings, structs, and interfaces; the internal
 `openrtc` package remains free of binding constraints.
 
 The facade produces an AAR with generated Java classes for client lifecycle,
-snapshots, diagnostics, and socket protection. Building the AAR and compiling
-a Java caller validates the binding. Running the AAR on an Android device
-remains an integration task.
+snapshots, diagnostics, socket protection, and tun2socks control. Building the
+AAR and compiling a Java caller validates the binding.
 
-The VPN service remains responsible for TUN ownership and Android lifecycle
-integration.
+The Kotlin application in `android/` provides:
+
+- a Compose configuration and status screen;
+- persisted configuration (`AppConfig` / `ConfigStore`);
+- `OpenRtcVpnService`, a foreground service that establishes the TUN
+  interface, installs the socket protector, starts the Go session, and hands
+  the detached descriptor to `startTun2Socks`;
+- `VpnController`, a process-wide state and log flow shared by the UI and the
+  notification;
+- cleanup that stops tun2socks, disconnects the core session, closes the TUN
+  descriptor, and removes the foreground notification.
+
+The service polls the core snapshot every 500 ms because the facade does not
+yet expose a push-based state listener.
 
 6. Security Requirements
 
@@ -172,6 +214,12 @@ integration.
 
 8. Current Limitations
 
-This document describes the intended architecture.
+The core packet path is implemented and covered by automated Linux tests that
+drive IPv4/TCP and IPv4/UDP flows through the engine into a local SOCKS5 server,
+including the return path. The Android application builds and runs, but a live
+WebRTC session still requires a real provider room and key. Device and provider
+validation is a manual integration test; see `docs/TESTING.md`.
 
-The components are not yet fully implemented, and the proposed packet flow must be validated during development.
+The facade has no push-based state listener, so the service polls `snapshot()`.
+The AAR is built for 64-bit ARM and x86_64 by default. 32-bit ABIs require an
+explicit gomobile target and an update to the application `abiFilters`.

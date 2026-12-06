@@ -328,6 +328,58 @@ Consequences:
 
 ---
 
+ADR-013: Go-Owned TUN-to-SOCKS5 Engine
+
+Status: Accepted
+
+Context:
+
+Android `VpnService` delivers raw IP packets through a TUN descriptor, while
+the olcRTC runtime exposes a loopback SOCKS5 listener rather than a packet
+interface. OpenRTC therefore needs a userspace TCP/IP stack that terminates
+flows from the TUN and relays them to SOCKS5.
+
+Options considered:
+
+- a separate native tun2socks binary or JNI library;
+- a Go tun2socks implementation linked into the existing gomobile AAR;
+- a custom packet forwarder.
+
+Decision:
+
+OpenRTC uses `github.com/xjasonlyu/tun2socks/v2` with the gVisor userspace
+network stack inside the Go core. The new `core/go/tun2socks` package owns one
+TUN descriptor and one SOCKS5 endpoint per engine. `mobileapi.Client` exposes
+`startTun2Socks(fd, mtu)` and `stopTun2Socks()`, derives the SOCKS endpoint from
+the active session configuration, and stops the engine from `Disconnect`.
+
+Rationale:
+
+- Keeps the packet path in the same process and language as session
+  orchestration.
+- Avoids shipping and coordinating a second native daemon.
+- Reuses a maintained tun2socks implementation with TCP, UDP, DNS, and IPv4 /
+  IPv6 support.
+- Produces one AAR for both the transport and the packet path.
+- Makes lifecycle cleanup deterministic: `disconnect` cannot leave a packet
+  engine running.
+
+Consequences:
+
+- The AAR includes gVisor and is larger than a transport-only build.
+- The TUN descriptor must be blocking; the Android service calls
+  `VpnService.Builder.setBlocking(true)`.
+- `startTun2Socks` takes ownership of the descriptor. The service detaches it
+  from `ParcelFileDescriptor` and lets the engine close it.
+- The gVisor dependency is pinned to
+  `v0.0.0-20260701204157-69c2d17aea96`; newer pseudo-versions failed to build
+  because of a test-file package conflict.
+- The engine is tested with a Linux socketpair and a local SOCKS5 server that
+  receives a real TCP CONNECT and a UDP ASSOCIATE from crafted IPv4 packets,
+  including the return packet path.
+
+---
+
 Future Decisions
 
 New architectural decisions should be added as numbered ADR entries.

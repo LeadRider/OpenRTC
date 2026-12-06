@@ -1,17 +1,39 @@
 # Android Integration
 
-The Go core exposes a gomobile-compatible facade in
-`core/go/mobileapi`. It wraps the internal `openrtc` package without exposing
-its maps, slices, `time.Time` values, or backend interfaces to Java.
+OpenRTC ships two Android-facing pieces:
+
+- `core/go/mobileapi` — a gomobile-compatible facade around the Go core;
+- `android/` — a Kotlin + Jetpack Compose application with an Android
+  `VpnService` that owns the TUN interface.
+
+The service passes the detached TUN descriptor to the Go `tun2socks` engine,
+which forwards packets to the loopback SOCKS5 listener started by olcRTC.
+
+## Prerequisites
+
+- JDK 17;
+- Android SDK platform 35 and build-tools 35;
+- Android NDK 27.2.12479018 (any NDK supported by the installed gomobile also
+  works);
+- Go 1.27 or newer;
+- `gomobile` and `gobind` from `golang.org/x/mobile`;
+- Gradle is not required globally: the repository includes the Gradle 8.11.1
+  wrapper.
+
+Install the Go tools:
+
+```bash
+export PATH=/usr/local/go/bin:$PATH
+go install golang.org/x/mobile/cmd/gomobile@latest
+go install golang.org/x/mobile/cmd/gobind@latest
+gomobile init
+```
+
+Run `gomobile init` once after installing the tools. Installing `gobind`
+explicitly avoids the “gobind was not found” error on minimal Go
+installations.
 
 ## Building the AAR
-
-Prerequisites:
-
-- `gomobile` from `golang.org/x/mobile`;
-- Android SDK with API 21 or newer;
-- Android NDK supported by the installed gomobile;
-- Java 8 or newer.
 
 Set the SDK and NDK paths, then run:
 
@@ -37,13 +59,36 @@ The build passes `-ldflags=-checklinkname=0`. The pinned olcRTC dependency uses
 `github.com/wlynxg/anet`, which references `net.zoneCache`; without this flag
 the Android link step fails.
 
+The Android application expects the AAR at
+`android/app/libs/openrtc-mobile.aar`. Copy it there, or let Gradle build it:
+
+```bash
+cp build/openrtc-mobile.aar android/app/libs/
+# or, from android/:
+./gradlew :app:buildGoAar
+```
+
+The `buildGoAar` task is wired into `preBuild` and runs
+`scripts/build-android-aar.sh` when the AAR is missing. It builds
+`android/arm64` and `android/amd64` by default. Pass `-PforceGoAar` to rebuild
+an existing AAR.
+
+The task derives `ANDROID_HOME` and `ANDROID_NDK_HOME` from the Gradle Android
+plugin, but `go` must be on the `PATH` that Gradle inherits. If Go is installed
+outside the default path, export it before running Gradle:
+
+```bash
+export PATH=/usr/local/go/bin:$PATH
+```
+
 ## Generated Java API
 
 `-javapkg com.leadrider.openrtc` places the generated classes in
 `com.leadrider.openrtc.mobileapi`:
 
 - `Mobileapi` — constants and the `newClient()` factory;
-- `Client` — connect, disconnect, snapshot, diagnostics, protector;
+- `Client` — connect, disconnect, snapshot, diagnostics, protector,
+  `startTun2Socks`, and `stopTun2Socks`;
 - `Config` and `ProbeConfig` — configuration structs;
 - `Session` and `ProbeResult` — snapshots;
 - `Protector` — host socket-protection callback.
@@ -76,6 +121,37 @@ Session session = client.snapshot();
 outside the Android main thread, for example on a coroutine dispatcher backed
 by `Dispatchers.IO`.
 
+When `Config.socksPort` is zero, the facade reserves an ephemeral loopback port
+before connecting, checking, or pinging, and uses it for the SOCKS5 listener
+and the tun2socks engine. The Android application uses port 1080 by default so
+the value is visible and stable across reconnects; enter `0` in the SOCKS port
+field to select an automatic port.
+
+## TUN-to-SOCKS5
+
+After `connect` returns, the core is listening on the configured SOCKS5
+endpoint. Start the packet engine with a blocking TUN descriptor:
+
+```kotlin
+val pfd = vpnBuilder
+    .setBlocking(true)
+    .establish()
+    ?: error("VPN permission was not granted")
+
+client.startTun2Socks(pfd.detachFd().toLong(), 1500L)
+```
+
+`startTun2Socks` takes ownership of the descriptor. Call `stopTun2Socks`
+before closing anything else; `disconnect` also stops the engine. The TUN
+device must be in blocking mode.
+
+The engine uses the gVisor userspace network stack from
+`github.com/xjasonlyu/tun2socks/v2`. TCP and UDP flows are forwarded to the
+SOCKS5 listener; DNS configured through `VpnService.Builder.addDnsServer` is
+resolved through the same path. The olcRTC adapter enables the upstream SOCKS5
+UDP relay before each connection because upstream keeps it disabled by
+default.
+
 ## Socket protection
 
 ```kotlin
@@ -90,14 +166,71 @@ client.setProtector(VpnProtector(vpnService))
 
 Install the protector before calling `connect` or running diagnostics. The
 bridge applies it to transport and diagnostic runtimes, including managed
-reconnects.
+reconnects. The Android service also calls
+`VpnService.Builder.addDisallowedApplication(packageName)` so the application's
+own sockets do not re-enter the tunnel.
+
+## Android application
+
+The application lives in `android/` and uses:
+
+- Kotlin 2.0.21 and Jetpack Compose (Material 3);
+- `minSdk` 26, `targetSdk` 35;
+- a foreground `VpnService` with the `specialUse` type;
+- `SharedPreferences` for configuration persistence;
+- a process-wide `VpnController` state/log flow shared by the UI and service.
+
+Key classes:
+
+| Class | Responsibility |
+| --- | --- |
+| `MainActivity` | VPN and notification permission flow, Compose host |
+| `MainViewModel` | Configuration editing, connect/disconnect, diagnostics |
+| `ConfigStore` | JSON persistence of `AppConfig` |
+| `OpenRtcVpnService` | TUN lifecycle, Go client, notification, cleanup |
+| `VpnController` | Shared state machine and bounded session log |
+
+The service establishes `10.10.0.2/32` and `fd00::2/128`, routes `0.0.0.0/0`
+and `::/0`, applies the configured DNS server and MTU, then hands the TUN
+descriptor to Go. It polls `snapshot()` every 500 ms and maps the core state to
+the UI and notification.
+
+## Building the APK
+
+```bash
+cd android
+echo "sdk.dir=$ANDROID_HOME" > local.properties
+./gradlew :app:assembleDebug
+```
+
+The debug APK is written to
+`android/app/build/outputs/apk/debug/app-debug.apk`. The debug build uses the
+`com.leadrider.openrtc.debug` application ID so it can be installed next to a
+release build.
+
+Run the JVM unit tests:
+
+```bash
+./gradlew :app:testDebugUnitTest
+```
+
+The unit tests cover configuration validation, DNS host parsing, and JSON
+round-tripping. The Go core, including the packet-path test, is tested with
+`go test ./...` from `core/go`.
 
 ## Current limits
 
-- The facade has no push-based state listener yet; poll `snapshot()` for
-  connection state changes.
-- The facade is a bindable core API, not a complete Android VPN service.
-- `VpnService`, TUN ownership, and `tun2socks` remain application
-  responsibilities.
-- The AAR and generated Java API are build-tested; running against a real
-  Android device and provider remains an integration task.
+- The facade has no push-based state listener yet; the service polls
+  `snapshot()` for connection state changes.
+- `connect` blocks until the initial transport handshake completes. The
+  service runs it on `Dispatchers.IO`.
+- Real provider rooms and keys are required for a live WebRTC session; the
+  automated tests use fake backends and a local SOCKS5 server.
+- Running against a real Android device and provider remains a manual
+  integration test. See `docs/TESTING.md`.
+- The AAR currently targets 64-bit ARM and x86_64. Add 32-bit ABIs by building
+  them explicitly and extending the `abiFilters` list.
+- Configuration, including the tunnel key and provider token, is stored in
+  app-private `SharedPreferences` as JSON. A production build should wrap it
+  with Android Keystore-backed encryption and clear secrets from the session
+  log.
