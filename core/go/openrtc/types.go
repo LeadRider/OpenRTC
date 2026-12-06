@@ -22,7 +22,10 @@ type TransportInfo struct {
 }
 
 type ProviderInfo struct {
-	Name       string
+	Name string
+	// Engine is the upstream engine selected by an auth-backed provider.
+	// It is empty for provider "none", where the caller selects the engine.
+	Engine     string
 	Transports []TransportInfo
 }
 

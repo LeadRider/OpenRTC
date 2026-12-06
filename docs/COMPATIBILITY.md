@@ -42,8 +42,13 @@ These restrictions are enforced by upstream validation:
 `EngineName`, `EngineURL`, and `EngineToken` are forwarded to the upstream
 Runtime through `SetEngine`. Upstream honours these values only for provider
 `none`; auth-backed providers select their engine from the provider flow.
+Setting any engine field for an auth-backed provider produces a compatibility
+warning because upstream will ignore it.
 
 When provider `none` does not set `EngineName`, upstream uses `livekit`.
+
+`GetProviderInfo` exposes the engine selected by each auth-backed provider.
+Provider `none` reports an empty engine because the caller selects it.
 
 ## Additional constraints
 

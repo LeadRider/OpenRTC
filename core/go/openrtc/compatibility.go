@@ -57,6 +57,14 @@ func CheckCompatibility(cfg Config) ([]string, error) {
 
 	var warnings []string
 
+	if provider != "none" &&
+		(cfg.EngineName != "" || cfg.EngineURL != "" || cfg.EngineToken != "") {
+		warnings = append(warnings, fmt.Sprintf(
+			"engine settings are ignored for provider %q; upstream uses the provider's engine",
+			provider,
+		))
+	}
+
 	switch {
 	case provider == "wbstream" && transport == "datachannel":
 		warnings = append(warnings,

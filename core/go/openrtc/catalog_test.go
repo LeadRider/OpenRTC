@@ -36,6 +36,38 @@ func TestAvailableTransports(t *testing.T) {
 	}
 }
 
+func TestProviderEngines(t *testing.T) {
+	want := map[string]string{
+		"dion":       "dion",
+		"jitsi":      "jitsi",
+		"ktalk":      "jitsi",
+		"max":        "max",
+		"mtslink":    "mtslink",
+		"salutejazz": "salutejazz",
+		"telemost":   "goolom",
+		"vkcalls":    "vkcalls",
+		"wbstream":   "livekit",
+	}
+
+	for provider, engine := range want {
+		info, err := GetProviderInfo(provider)
+		if err != nil {
+			t.Fatalf("GetProviderInfo(%q): %v", provider, err)
+		}
+		if info.Engine != engine {
+			t.Fatalf("provider %q engine = %q, want %q", provider, info.Engine, engine)
+		}
+	}
+
+	info, err := GetProviderInfo("none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Engine != "" {
+		t.Fatalf("provider none engine = %q, want empty", info.Engine)
+	}
+}
+
 func TestGetProviderInfo(t *testing.T) {
 	info, err := GetProviderInfo(" dion ")
 	if err != nil {

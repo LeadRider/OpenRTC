@@ -114,6 +114,44 @@ func TestCheckCompatibilityWarnings(t *testing.T) {
 	}
 }
 
+func TestCheckCompatibilityEngineSettingsWarning(t *testing.T) {
+	warnings, err := CheckCompatibility(Config{
+		Provider:    "jitsi",
+		Transport:   "vp8channel",
+		EngineName:  "livekit",
+		EngineURL:   "wss://engine.example.test",
+		EngineToken: "token",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found := false
+	for _, warning := range warnings {
+		if strings.Contains(warning, "ignored for provider") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected ignored engine warning, got %v", warnings)
+	}
+
+	warnings, err = CheckCompatibility(Config{
+		Provider:   "none",
+		Transport:  "vp8channel",
+		EngineName: "livekit",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, warning := range warnings {
+		if strings.Contains(warning, "ignored for provider") {
+			t.Fatalf("unexpected engine warning for provider none: %v", warnings)
+		}
+	}
+}
+
 func TestCheckCompatibilityRequiresProviderAndTransport(t *testing.T) {
 	_, err := CheckCompatibility(Config{
 		Provider: "jitsi",

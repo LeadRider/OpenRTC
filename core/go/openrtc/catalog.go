@@ -19,6 +19,20 @@ var providerNames = []string{
 	"wbstream",
 }
 
+// providerEngines mirrors the Engine method of upstream auth providers at
+// the pinned olcRTC revision. Provider "none" has no fixed engine.
+var providerEngines = map[string]string{
+	"dion":       "dion",
+	"jitsi":      "jitsi",
+	"ktalk":      "jitsi",
+	"max":        "max",
+	"mtslink":    "mtslink",
+	"salutejazz": "salutejazz",
+	"telemost":   "goolom",
+	"vkcalls":    "vkcalls",
+	"wbstream":   "livekit",
+}
+
 // AvailableTransports returns transports registered in the current build.
 // Registration does not guarantee compatibility with every provider.
 func AvailableTransports() []TransportInfo {
@@ -75,6 +89,7 @@ func buildProviderInfo(name string) (ProviderInfo, bool) {
 	transports := buildTransportNames()
 	info := ProviderInfo{
 		Name:       name,
+		Engine:     providerEngines[name],
 		Transports: make([]TransportInfo, 0, len(transports)),
 	}
 
