@@ -138,11 +138,18 @@ reconnect, and to each isolated diagnostic Runtime.
 
 5. Android Integration
 
-The Android application communicates with the Go core through a narrow, well-defined interface.
+The Android application communicates with the Go core through the
+`core/go/mobileapi` facade, which is designed for `gomobile bind`. It exposes
+only bindable primitives, strings, structs, and interfaces; the internal
+`openrtc` package remains free of binding constraints.
 
-The selected Go-to-Android binding approach must be validated with a minimal integration prototype before becoming a permanent architectural dependency.
+The facade produces an AAR with generated Java classes for client lifecycle,
+snapshots, diagnostics, and socket protection. Building the AAR and compiling
+a Java caller validates the binding. Running the AAR on an Android device
+remains an integration task.
 
-The VPN service remains responsible for TUN ownership and Android lifecycle integration.
+The VPN service remains responsible for TUN ownership and Android lifecycle
+integration.
 
 6. Security Requirements
 

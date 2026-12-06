@@ -88,10 +88,15 @@ notices remain applicable to its code.
 OpenRTC/
 ├── core/
 │   └── go/
+│       ├── mobileapi/   gomobile-compatible facade
+│       └── openrtc/     transport core
 ├── docs/
+├── scripts/             AAR build helper
 ├── third_party/
 └── README.md
 ```
+
+See `docs/ANDROID.md` for the gomobile facade and AAR build.
 
 ## Development status
 
@@ -100,7 +105,7 @@ OpenRTC/
 -   [x] Go Core interface prototype
 -   [x] Initial Go Core tests
 -   [x] olcRTC upstream source audit
--   [ ] gomobile integration proof
+-   [x] gomobile facade and AAR build
 -   [ ] Android VPN service
 -   [ ] TUN-to-SOCKS5 integration
 -   [ ] WebRTC transport integration

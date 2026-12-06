@@ -285,6 +285,49 @@ Consequences:
 
 ---
 
+ADR-012: Gomobile Facade
+
+Status: Accepted
+
+Context:
+
+The `openrtc` package exposes the full Go API, including maps, slices,
+`time.Time` values, and backend interfaces. `gomobile bind` does not support
+these types and silently skips fields or methods that use them, which would
+produce an incomplete Java API.
+
+Decision:
+
+OpenRTC adds a separate `core/go/mobileapi` package that uses only bindable
+types:
+
+- strings, booleans, integers, and structs;
+- generated struct pointers for snapshots;
+- a `Protector` interface with `Protect(fd int) bool`.
+
+`mobileapi.Config` mirrors `openrtc.Config` with primitives. Failover rooms
+are carried as one room per line and the manager timeout is expressed in
+milliseconds. `mobileapi.Client` owns one manager and exposes blocking
+connect, disconnect, snapshot, check, and ping calls. The internal `openrtc`
+package remains the source of truth.
+
+Rationale:
+
+- Keeps the transport API free of gomobile constraints.
+- Produces a complete generated Java API without skipped members.
+- Gives Android hosts a small, stable surface.
+- Keeps configuration conversion and validation testable in Go.
+
+Consequences:
+
+- New `openrtc.Config` fields must be added to the facade explicitly.
+- The generated Java package is selected with `-javapkg`.
+- The facade is built with `-ldflags=-checklinkname=0` until the pinned olcRTC
+  dependency stops referencing `net.zoneCache`.
+- Blocking calls must run off the Android main thread.
+
+---
+
 Future Decisions
 
 New architectural decisions should be added as numbered ADR entries.
