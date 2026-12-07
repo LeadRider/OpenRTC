@@ -140,6 +140,9 @@ jobs:
             # Remove the generic asset name used by earlier runs.
             gh release delete-asset "$TAG" app-release.apk --yes >/dev/null 2>&1 || true
             gh release upload "$TAG" "$asset" --clobber
+            # Deleting a tag can turn its release into a draft; publishing is
+            # idempotent for already-published releases.
+            gh release edit "$TAG" --draft=false --prerelease
           else
             if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
               target_args=()
