@@ -132,6 +132,23 @@ cd android
 The Gradle `buildGoAar` task can also build the AAR automatically when
 `android/app/libs/openrtc-mobile.aar` is missing.
 
+## Releases
+
+Pushing a `vX.Y.Z` tag builds and publishes a prerelease APK:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+`.github/workflows/release.yml` derives the version, runs the JVM tests, builds
+the release APK, verifies its signature, and attaches it to the GitHub release.
+Production signing uses the `OPENRTC_KEYSTORE_BASE64`,
+`OPENRTC_KEYSTORE_PASSWORD`, `OPENRTC_KEY_ALIAS`, and `OPENRTC_KEY_PASSWORD`
+repository secrets. Without them the workflow falls back to debug signing, so
+configure the secrets before publishing a production build. See
+`docs/TESTING.md` for details.
+
 ## Development status
 
 -   [x] Initial project structure
@@ -146,6 +163,8 @@ The Gradle `buildGoAar` task can also build the AAR automatically when
 -   [x] End-to-end testing (automated TCP and UDP packet paths; manual
         device checklist in `docs/TESTING.md`)
 -   [x] Android Keystore-backed configuration storage
+-   [x] Live tunnel traffic counters
+-   [x] Tag-driven release workflow with APK publishing
 
 ## License
 

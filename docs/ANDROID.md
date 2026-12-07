@@ -245,6 +245,32 @@ The unit tests cover configuration validation, DNS host parsing, JSON
 round-tripping, and the encrypted envelope format. The Go core, including the
 packet-path test, is tested with `go test ./...` from `core/go`.
 
+## Release builds
+
+`assembleRelease` produces `android/app/build/outputs/apk/release/app-release.apk`.
+The version is supplied by Gradle properties:
+
+```bash
+./gradlew :app:assembleRelease \
+  -PopenrtcVersionName=0.1.0 \
+  -PopenrtcVersionCode=100
+```
+
+The defaults are `0.1.0` and `1`. To sign a release build, export the keystore
+values before running Gradle:
+
+```bash
+export OPENRTC_KEYSTORE_PATH=/secure/openrtc-release.keystore
+export OPENRTC_KEYSTORE_PASSWORD=...
+export OPENRTC_KEY_ALIAS=openrtc
+export OPENRTC_KEY_PASSWORD=...
+```
+
+Without these variables the release build falls back to the Android debug key.
+That keeps local and CI builds installable, but debug-signed APKs must not be
+published as production releases. The release workflow sets all four variables
+from repository secrets; see `.github/workflows/release.yml`.
+
 ## Current limits
 
 - The facade has no push-based state listener yet; the service polls

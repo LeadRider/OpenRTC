@@ -6,6 +6,26 @@ plugins {
 
 val goAar = file("libs/openrtc-mobile.aar")
 
+val appVersionName = providers.gradleProperty("openrtcVersionName").orNull
+    ?: "0.1.0"
+val appVersionCode = providers.gradleProperty("openrtcVersionCode").orNull
+    ?.toIntOrNull()
+    ?: 1
+
+// Optional release signing. The release workflow decodes a keystore from
+// repository secrets and exports these variables. Local builds without them
+// fall back to the debug key so `assembleRelease` still produces something
+// installable for testing.
+val releaseKeystorePath = System.getenv("OPENRTC_KEYSTORE_PATH")
+val releaseKeystorePassword = System.getenv("OPENRTC_KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("OPENRTC_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("OPENRTC_KEY_PASSWORD")
+val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
+    !releaseKeystorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank() &&
+    file(releaseKeystorePath).exists()
+
 // Build the gomobile AAR once, before the Android sources are compiled.
 // Pass -PforceGoAar to rebuild it, or run scripts/build-android-aar.sh
 // yourself and place the result in app/libs.
@@ -37,12 +57,23 @@ android {
         applicationId = "com.leadrider.openrtc"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         // The gomobile AAR ships these two ABIs.
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
 
@@ -57,6 +88,14 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                // Explicit dev fallback: release artifacts built without the
+                // signing secrets are debug-signed and must not be published
+                // as production builds.
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

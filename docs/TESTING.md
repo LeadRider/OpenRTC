@@ -198,3 +198,24 @@ The repository includes `.github/workflows/ci.yml`, which runs, in order:
 
 The manual device/provider test stays outside CI because it requires
 credentials and a remote peer.
+
+## Release workflow
+
+`.github/workflows/release.yml` runs on `vX.Y.Z` tags and on manual dispatch:
+
+1. validates the tag and derives the version name and code;
+2. builds the AAR and runs the JVM unit tests;
+3. assembles and verifies the release APK;
+4. publishes it as a GitHub prerelease.
+
+Repository secrets for production signing:
+
+- `OPENRTC_KEYSTORE_BASE64` — Base64-encoded keystore file;
+- `OPENRTC_KEYSTORE_PASSWORD` — keystore password;
+- `OPENRTC_KEY_ALIAS` — signing key alias;
+- `OPENRTC_KEY_PASSWORD` — signing key password.
+
+Without these secrets the workflow still succeeds, but the attached APK is
+debug-signed. Verify the signer with
+`apksigner verify --print-certs app-release.apk` before treating an artifact as
+a production build.
