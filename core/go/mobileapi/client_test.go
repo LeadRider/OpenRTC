@@ -524,3 +524,62 @@ func TestClientStats(t *testing.T) {
 		)
 	}
 }
+
+type recordingSessionListener struct {
+	sessions chan *Session
+}
+
+func (l *recordingSessionListener) OnSessionUpdate(session *Session) {
+	select {
+	case l.sessions <- session:
+	default:
+	}
+}
+
+func TestClientPushesSessionUpdates(t *testing.T) {
+	client, err := newClient(
+		&fakeBackend{state: openrtc.StateIdle},
+		&fakeProber{},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	listener := &recordingSessionListener{sessions: make(chan *Session, 16)}
+	client.SetSessionListener(listener)
+
+	if got := <-listener.sessions; got == nil || got.State != StateIdle {
+		t.Fatalf("initial push = %+v, want idle", got)
+	}
+
+	if err := client.Connect(&Config{
+		Provider:  "jitsi",
+		Transport: "vp8channel",
+		KeyHex:    "key",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	waitForPushedSession(t, listener.sessions, StateConnected)
+
+	if err := client.Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	waitForPushedSession(t, listener.sessions, StateIdle)
+}
+
+func waitForPushedSession(t *testing.T, sessions <-chan *Session, want string) {
+	t.Helper()
+
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case session := <-sessions:
+			if session != nil && session.State == want {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for pushed session state %s", want)
+		}
+	}
+}

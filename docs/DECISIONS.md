@@ -425,7 +425,48 @@ Consequences:
 
 ---
 
-Future Decisions
+ADR-015: Push-Based Session Updates
+
+Status: Accepted
+
+Context:
+
+The Android service originally polled `Client.snapshot()` twice per second to
+learn about session transitions. Polling added latency to failure and reconnect
+notifications, and the service had to duplicate the core state machine.
+
+Decision:
+
+`openrtc.Manager` exposes `SetListener(SessionListener)`. After every session
+mutation the manager publishes a copied snapshot outside its lock. The
+`mobileapi` facade adapts that callback to the exported `SessionListener`
+interface, and the Android service registers a listener before connecting. The
+service treats pushed updates as its primary state source; the monitor loop
+remains only for traffic counters and notification text.
+
+Callbacks run on the goroutine that changed the state. They must return
+promptly and may call `Snapshot`, but must not start `Connect` or `Disconnect`
+synchronously.
+
+Rationale:
+
+- The UI and foreground notification react immediately to connecting,
+  connected, reconnecting, failed, and idle transitions.
+- Polling is no longer needed for the state machine, only for byte counters.
+- Publishing copies outside the lock keeps callbacks free of manager locks and
+  avoids lock-order problems.
+
+Consequences:
+
+- Hosts must treat callbacks as concurrent events and marshal UI work onto the
+  main thread.
+- A slow callback delays the goroutine that changed the state; the generated
+  API documents the contract.
+- Traffic counters still require a periodic poll.
+
+---
+
+## Future Decisions
 
 New architectural decisions should be added as numbered ADR entries.
 

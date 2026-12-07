@@ -41,6 +41,13 @@ type Session struct {
 	Warnings    string
 }
 
+// SessionListener receives session snapshots pushed by the core. Callbacks run
+// on a Go goroutine and must return promptly; the host may call Snapshot from
+// the callback but should not start Connect or Disconnect there.
+type SessionListener interface {
+	OnSessionUpdate(session *Session)
+}
+
 // Stats reports packet counters for the process-wide tun2socks engine.
 //
 // The upstream statistic manager is global, so the values accumulate across
@@ -265,9 +272,24 @@ func (c *Client) Disconnect() error {
 	return errors.Join(tunnelErr, sessionErr)
 }
 
+// SetSessionListener installs a listener that receives a snapshot whenever the
+// core session changes state. Passing nil removes the listener.
+func (c *Client) SetSessionListener(listener SessionListener) {
+	if listener == nil {
+		c.manager.SetListener(nil)
+		return
+	}
+	c.manager.SetListener(func(session openrtc.Session) {
+		listener.OnSessionUpdate(toSession(session))
+	})
+}
+
 // Snapshot returns the current session state.
 func (c *Client) Snapshot() *Session {
-	current := c.manager.Snapshot()
+	return toSession(c.manager.Snapshot())
+}
+
+func toSession(current openrtc.Session) *Session {
 	session := &Session{
 		ID:       current.ID,
 		State:    string(current.State),

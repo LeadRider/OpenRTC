@@ -22,9 +22,13 @@ Packages:
 
 | Package | Coverage |
 | --- | --- |
-| `openrtc` | Session lifecycle, manager supervision, reconnect/backoff, configuration validation, backend adapters |
-| `mobileapi` | gomobile facade conversion, diagnostics, protector propagation, tun2socks start/stop |
+| `openrtc` | Session lifecycle, manager supervision, reconnect/backoff, session listeners, configuration validation, backend adapters |
+| `mobileapi` | gomobile facade conversion, session push adapter, diagnostics, protector propagation, tun2socks start/stop |
 | `tun2socks` | Configuration validation, engine lifecycle, SOCKS5 address handling, packet-path integration |
+
+`TestManagerPushesSessionUpdates` verifies the initial idle snapshot plus the
+connected and idle pushes, and that removing the listener stops callbacks.
+`TestClientPushesSessionUpdates` covers the gomobile facade adaptation.
 
 ### Packet-path integration tests
 

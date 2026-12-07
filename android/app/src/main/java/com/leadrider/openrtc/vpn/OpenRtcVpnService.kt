@@ -19,10 +19,13 @@ import com.leadrider.openrtc.MainActivity
 import com.leadrider.openrtc.R
 import com.leadrider.openrtc.data.AppConfig
 import com.leadrider.openrtc.data.TrafficStats
+import com.leadrider.openrtc.data.formatTrafficBytes
 import com.leadrider.openrtc.mobileapi.Client
 import com.leadrider.openrtc.mobileapi.Config as CoreConfig
 import com.leadrider.openrtc.mobileapi.Mobileapi
 import com.leadrider.openrtc.mobileapi.Protector
+import com.leadrider.openrtc.mobileapi.Session
+import com.leadrider.openrtc.mobileapi.SessionListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,6 +55,14 @@ class OpenRtcVpnService : VpnService() {
 
     @Volatile
     private var trafficBaseline: TrafficStats? = null
+
+    /** Set once the TUN descriptor is handed to tun2socks. */
+    @Volatile
+    private var tunReady = false
+
+    /** Set after the first connected snapshot; guards against initial idle. */
+    @Volatile
+    private var sessionActive = false
 
     @Volatile
     private var running = false
@@ -116,6 +127,8 @@ class OpenRtcVpnService : VpnService() {
 
     override fun onDestroy() {
         running = false
+        tunReady = false
+        sessionActive = false
         monitorJob?.cancel()
         monitorJob = null
 
@@ -131,6 +144,7 @@ class OpenRtcVpnService : VpnService() {
             Thread {
                 runCatching { core?.stopTun2Socks() }
                 runCatching { core?.disconnect() }
+                runCatching { core?.setSessionListener(null) }
                 runCatching { pfd?.close() }
             }.apply { isDaemon = true }.start()
         }
@@ -141,6 +155,8 @@ class OpenRtcVpnService : VpnService() {
 
     private fun startTunnel(config: AppConfig) {
         running = true
+        tunReady = false
+        sessionActive = false
         scope.launch {
             var newClient: Client? = null
             try {
@@ -149,6 +165,11 @@ class OpenRtcVpnService : VpnService() {
                 newClient.setProtector(object : Protector {
                     override fun protect(fd: Long): Boolean =
                         this@OpenRtcVpnService.protect(fd.toInt())
+                })
+                newClient.setSessionListener(object : SessionListener {
+                    override fun onSessionUpdate(session: Session) {
+                        applySession(session)
+                    }
                 })
 
                 VpnController.log(
@@ -179,15 +200,9 @@ class OpenRtcVpnService : VpnService() {
                 newClient.startTun2Socks(fd.toLong(), config.mtu.toLong())
                 trafficBaseline = readTraffic(newClient)
                 VpnController.setTraffic(0, 0)
+                tunReady = true
 
-                val session = newClient.snapshot()
-                VpnController.setState(
-                    VpnState.Connected(
-                        sessionId = session.getID().orEmpty(),
-                        sinceMs = System.currentTimeMillis(),
-                    ),
-                )
-                updateNotification(getString(R.string.notification_connected))
+                applySession(newClient.snapshot())
                 monitorJob = scope.launch { monitor(newClient) }
             } catch (error: Throwable) {
                 if (!running) {
@@ -240,48 +255,72 @@ class OpenRtcVpnService : VpnService() {
     private suspend fun monitor(core: Client) {
         while (currentCoroutineContext().isActive && running) {
             delay(MONITOR_INTERVAL_MS)
-            val session = runCatching { core.snapshot() }.getOrNull() ?: continue
-            updateTraffic(core)
-            when (session.state) {
-                "connected" -> {
-                    if (VpnController.state.value !is VpnState.Connected) {
-                        VpnController.setState(
-                            VpnState.Connected(
-                                sessionId = session.getID().orEmpty(),
-                                sinceMs = System.currentTimeMillis(),
-                            ),
-                        )
-                    }
-                }
+            val traffic = updateTraffic(core) ?: continue
+            if (VpnController.state.value is VpnState.Connected) {
+                updateNotification(
+                    getString(
+                        R.string.notification_traffic,
+                        formatTrafficBytes(traffic.uploadBytes),
+                        formatTrafficBytes(traffic.downloadBytes),
+                    ),
+                )
+            }
+        }
+    }
 
-                "reconnecting" -> {
-                    val detail = session.error
+    /**
+     * Applies a session snapshot pushed by the Go core. The listener is the
+     * primary state source; the monitor only refreshes traffic counters.
+     */
+    private fun applySession(session: Session) {
+        when (session.state) {
+            Mobileapi.StateConnected -> {
+                if (!tunReady) return
+                sessionActive = true
+                if (VpnController.state.value !is VpnState.Connected) {
                     VpnController.setState(
-                        VpnState.Reconnecting(
-                            if (detail.isNullOrBlank()) null else detail,
+                        VpnState.Connected(
+                            sessionId = session.getID().orEmpty(),
+                            sinceMs = System.currentTimeMillis(),
                         ),
                     )
+                    updateNotification(getString(R.string.notification_connected))
                 }
+            }
 
-                "stopping" -> VpnController.setState(VpnState.Stopping)
+            Mobileapi.StateReconnecting -> {
+                val detail = session.error
+                VpnController.setState(
+                    VpnState.Reconnecting(
+                        if (detail.isNullOrBlank()) null else detail,
+                    ),
+                )
+                updateNotification(detail?.takeIf { it.isNotBlank() }
+                    ?: getString(R.string.notification_reconnecting))
+            }
 
-                "failed" -> {
-                    val detail = session.error
+            Mobileapi.StateStopping -> VpnController.setState(VpnState.Stopping)
+
+            Mobileapi.StateFailed -> {
+                val detail = session.error
+                VpnController.setState(
+                    VpnState.Failed(
+                        if (detail.isNullOrBlank()) "The tunnel failed" else detail,
+                    ),
+                )
+                updateNotification(
+                    detail?.takeIf { it.isNotBlank() }
+                        ?: getString(R.string.notification_failed),
+                )
+                requestStop()
+            }
+
+            Mobileapi.StateIdle -> {
+                if (running && sessionActive) {
                     VpnController.setState(
-                        VpnState.Failed(
-                            if (detail.isNullOrBlank()) "The tunnel failed" else detail,
-                        ),
+                        VpnState.Failed("The tunnel stopped unexpectedly"),
                     )
                     requestStop()
-                }
-
-                "idle" -> {
-                    if (running) {
-                        VpnController.setState(
-                            VpnState.Failed("The tunnel stopped unexpectedly"),
-                        )
-                        requestStop()
-                    }
                 }
             }
         }
@@ -293,13 +332,15 @@ class OpenRtcVpnService : VpnService() {
             TrafficStats(stats.uploadBytes, stats.downloadBytes)
         }.getOrNull()
 
-    private fun updateTraffic(core: Client) {
-        val current = readTraffic(core) ?: return
+    private fun updateTraffic(core: Client): TrafficStats? {
+        val current = readTraffic(core) ?: return null
         val baseline = trafficBaseline ?: current.also { trafficBaseline = it }
-        VpnController.setTraffic(
-            uploadBytes = current.uploadBytes - baseline.uploadBytes,
-            downloadBytes = current.downloadBytes - baseline.downloadBytes,
+        val stats = TrafficStats(
+            uploadBytes = (current.uploadBytes - baseline.uploadBytes).coerceAtLeast(0),
+            downloadBytes = (current.downloadBytes - baseline.downloadBytes).coerceAtLeast(0),
         )
+        VpnController.setTraffic(stats.uploadBytes, stats.downloadBytes)
+        return stats
     }
 
     private fun requestStop() {
@@ -331,6 +372,7 @@ class OpenRtcVpnService : VpnService() {
             .onFailure { VpnController.log("stopTun2Socks: ${it.message}") }
         runCatching { core?.disconnect() }
             .onFailure { VpnController.log("disconnect: ${it.message}") }
+        runCatching { core?.setSessionListener(null) }
 
         descriptor?.let { pfd ->
             runCatching { pfd.close() }
@@ -338,6 +380,8 @@ class OpenRtcVpnService : VpnService() {
         }
         descriptor = null
         trafficBaseline = null
+        tunReady = false
+        sessionActive = false
 
         if (VpnController.state.value !is VpnState.Failed) {
             VpnController.setState(VpnState.Idle)
@@ -354,10 +398,13 @@ class OpenRtcVpnService : VpnService() {
             if (core != null) {
                 runCatching { core.stopTun2Socks() }
                 runCatching { core.disconnect() }
+                runCatching { core.setSessionListener(null) }
             }
             descriptor?.let { runCatching { it.close() } }
             descriptor = null
             trafficBaseline = null
+            tunReady = false
+            sessionActive = false
             if (client === core) client = null
             withContext(Dispatchers.Main) {
                 stopForegroundCompat()
@@ -470,6 +517,6 @@ class OpenRtcVpnService : VpnService() {
 
         private const val CHANNEL_ID = "openrtc.vpn"
         private const val NOTIFICATION_ID = 1001
-        private const val MONITOR_INTERVAL_MS = 500L
+        private const val MONITOR_INTERVAL_MS = 1000L
     }
 }

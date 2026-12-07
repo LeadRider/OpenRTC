@@ -506,3 +506,83 @@ func TestManagerConcurrentProbes(t *testing.T) {
 		t.Fatal("concurrent probes must not change session state")
 	}
 }
+
+func TestManagerPushesSessionUpdates(t *testing.T) {
+	backend := &mockBackend{}
+	manager, err := NewManager(backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = manager.Disconnect() })
+
+	states := make(chan State, 16)
+	manager.SetListener(func(session Session) {
+		select {
+		case states <- session.State:
+		default:
+		}
+	})
+
+	if got := <-states; got != StateIdle {
+		t.Fatalf("initial push = %s, want idle", got)
+	}
+
+	if err := manager.Connect(context.Background(), Config{Transport: "webrtc"}); err != nil {
+		t.Fatal(err)
+	}
+	waitForPushedState(t, states, StateConnected)
+
+	if !backend.isConnected() {
+		t.Fatal("backend should be connected")
+	}
+
+	if err := manager.Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	waitForPushedState(t, states, StateIdle)
+}
+
+func TestManagerListenerRemoval(t *testing.T) {
+	backend := &mockBackend{}
+	manager, err := NewManager(backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = manager.Disconnect() })
+
+	calls := make(chan struct{}, 4)
+	manager.SetListener(func(Session) {
+		select {
+		case calls <- struct{}{}:
+		default:
+		}
+	})
+	<-calls // initial snapshot
+	manager.SetListener(nil)
+
+	if err := manager.Connect(context.Background(), Config{Transport: "webrtc"}); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-calls:
+		t.Fatal("listener was called after removal")
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func waitForPushedState(t *testing.T, states <-chan State, want State) {
+	t.Helper()
+
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case got := <-states:
+			if got == want {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for pushed state %s", want)
+		}
+	}
+}

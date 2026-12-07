@@ -41,8 +41,8 @@ object VpnController {
     private val logLock = Any()
 
     fun log(message: String) {
-        val line = "${timeFormat.format(Date())}  $message"
         synchronized(logLock) {
+            val line = "${timeFormat.format(Date())}  $message"
             _logs.value = (_logs.value + line).takeLast(MAX_LOG_LINES)
         }
     }

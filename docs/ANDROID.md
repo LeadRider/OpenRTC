@@ -104,7 +104,8 @@ export PATH=/usr/local/go/bin:$PATH
   `startTun2Socks`, and `stopTun2Socks`;
 - `Config` and `ProbeConfig` — configuration structs;
 - `Session`, `Stats`, and `ProbeResult` — snapshots;
-- `Protector` — host socket-protection callback.
+- `Protector` — host socket-protection callback;
+- `SessionListener` — pushed session-state callback.
 
 Use the static factory so construction errors are reported:
 
@@ -133,6 +134,22 @@ Session session = client.snapshot();
 `connect`, `disconnect`, `check`, and `ping` are blocking calls. Invoke them
 outside the Android main thread, for example on a coroutine dispatcher backed
 by `Dispatchers.IO`.
+
+Install a listener to receive session changes without polling:
+
+```kotlin
+client.setSessionListener(object : SessionListener {
+    override fun onSessionUpdate(session: Session) {
+        // Keep this fast; dispatch UI work to the main thread.
+        VpnController.apply(session)
+    }
+})
+```
+
+The callback runs on a Go goroutine. It must return promptly and must not call
+`connect` or `disconnect` synchronously; schedule those operations on another
+thread. `setSessionListener(null)` removes the listener. The listener receives
+the current snapshot immediately on registration.
 
 When `Config.socksPort` is zero, the facade reserves an ephemeral loopback port
 before connecting, checking, or pinging, and uses it for the SOCKS5 listener
@@ -273,8 +290,8 @@ from repository secrets; see `.github/workflows/release.yml`.
 
 ## Current limits
 
-- The facade has no push-based state listener yet; the service polls
-  `snapshot()` for connection state changes.
+- Session state changes are pushed by the core, but traffic counters are still
+  polled once per second. The packet engine has no per-flow statistics API.
 - `connect` blocks until the initial transport handshake completes. The
   service runs it on `Dispatchers.IO`.
 - Real provider rooms and keys are required for a live WebRTC session; the

@@ -24,12 +24,19 @@ type monitorOperation struct {
 	maxDelay     time.Duration
 }
 
+// SessionListener receives a copy of the session whenever the manager changes
+// it. The callback runs on the goroutine that caused the change and must
+// return promptly. It may call Snapshot, but must not start a new Connect or
+// Disconnect from the same goroutine.
+type SessionListener func(Session)
+
 type Manager struct {
-	mu      sync.RWMutex
-	backend Backend
-	prober  Prober
-	session Session
-	busy    bool
+	mu       sync.RWMutex
+	backend  Backend
+	prober   Prober
+	session  Session
+	busy     bool
+	listener SessionListener
 
 	monitor             *monitorOperation
 	monitorPollInterval time.Duration
@@ -86,6 +93,7 @@ func (m *Manager) Connect(ctx context.Context, config Config) error {
 	m.session.Warnings = nil
 	m.session.UpdatedAt = time.Now()
 	m.mu.Unlock()
+	m.publish()
 
 	defer func() {
 		m.mu.Lock()
@@ -117,6 +125,7 @@ func (m *Manager) Connect(ctx context.Context, config Config) error {
 	m.session.Warnings = warnings
 	m.session.UpdatedAt = time.Now()
 	m.mu.Unlock()
+	m.publish()
 
 	m.setState(StateConnecting, "")
 
@@ -137,6 +146,7 @@ func (m *Manager) Connect(ctx context.Context, config Config) error {
 	}
 	m.startMonitorLocked(config)
 	m.mu.Unlock()
+	m.publish()
 
 	return nil
 }
@@ -163,6 +173,7 @@ func (m *Manager) Disconnect() error {
 		monitor.cancel()
 	}
 	m.mu.Unlock()
+	m.publish()
 
 	defer func() {
 		m.mu.Lock()
@@ -185,6 +196,7 @@ func (m *Manager) Disconnect() error {
 		UpdatedAt: time.Now(),
 	}
 	m.mu.Unlock()
+	m.publish()
 
 	return nil
 }
@@ -283,23 +295,26 @@ func (m *Manager) monitorLoop(ctx context.Context, op *monitorOperation) {
 
 func (m *Manager) markReconnecting(op *monitorOperation) bool {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	if m.monitor != op {
+		m.mu.Unlock()
 		return false
 	}
 
 	m.session.State = StateReconnecting
 	m.session.Error = ""
 	m.session.UpdatedAt = time.Now()
+	m.mu.Unlock()
+
+	m.publish()
 	return true
 }
 
 func (m *Manager) markReconnected(op *monitorOperation, warning error) bool {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	if m.monitor != op {
+		m.mu.Unlock()
 		return false
 	}
 
@@ -310,29 +325,35 @@ func (m *Manager) markReconnected(op *monitorOperation, warning error) bool {
 		m.session.Warnings = append(m.session.Warnings,
 			fmt.Sprintf("reconnect cleanup: %v", warning))
 	}
+	m.mu.Unlock()
+
+	m.publish()
 	return true
 }
 
 func (m *Manager) markReconnectFailure(op *monitorOperation, err error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	if m.monitor != op {
+		m.mu.Unlock()
 		return
 	}
 
 	m.session.State = StateReconnecting
 	m.session.Error = err.Error()
 	m.session.UpdatedAt = time.Now()
+	m.mu.Unlock()
+
+	m.publish()
 }
 
 func (m *Manager) markStopped(op *monitorOperation) {
 	closeErr := m.backend.Close()
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	if m.monitor != op {
+		m.mu.Unlock()
 		return
 	}
 
@@ -345,6 +366,9 @@ func (m *Manager) markStopped(op *monitorOperation) {
 		message = fmt.Sprintf("%s: %v", message, closeErr)
 	}
 	m.session.Error = message
+	m.mu.Unlock()
+
+	m.publish()
 }
 
 func waitForReconnect(ctx context.Context, delay time.Duration) bool {
@@ -404,11 +428,37 @@ func (m *Manager) Snapshot() Session {
 	return m.session
 }
 
+// SetListener installs a session listener and immediately publishes the
+// current snapshot to it. Passing nil removes the listener.
+func (m *Manager) SetListener(listener SessionListener) {
+	m.mu.Lock()
+	m.listener = listener
+	m.mu.Unlock()
+
+	if listener != nil {
+		m.publish()
+	}
+}
+
+// publish delivers the current snapshot without holding the manager lock, so a
+// listener may safely call back into Snapshot.
+func (m *Manager) publish() {
+	m.mu.RLock()
+	listener := m.listener
+	snapshot := m.session
+	m.mu.RUnlock()
+
+	if listener != nil {
+		listener(snapshot)
+	}
+}
+
 func (m *Manager) setState(state State, message string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	m.session.State = state
 	m.session.Error = message
 	m.session.UpdatedAt = time.Now()
+	m.mu.Unlock()
+
+	m.publish()
 }

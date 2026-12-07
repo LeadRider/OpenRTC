@@ -164,6 +164,7 @@ configure the secrets before publishing a production build. See
         device checklist in `docs/TESTING.md`)
 -   [x] Android Keystore-backed configuration storage
 -   [x] Live tunnel traffic counters
+-   [x] Push-based session state updates
 -   [x] Tag-driven release workflow with APK publishing
 
 ## License
