@@ -150,4 +150,5 @@ The Gradle `buildGoAar` task can also build the AAR automatically when
 OpenRTC original source code is licensed under the MIT License.
 
 Third-party components retain their respective licenses. See
-`third_party/UPSTREAMS.md` for upstream references.
+`third_party/UPSTREAMS.md` for upstream references and `third_party/licenses/`
+for license texts.

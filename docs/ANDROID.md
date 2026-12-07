@@ -59,6 +59,19 @@ The build passes `-ldflags=-checklinkname=0`. The pinned olcRTC dependency uses
 `github.com/wlynxg/anet`, which references `net.zoneCache`; without this flag
 the Android link step fails.
 
+The same linker flags include
+`-extldflags=-Wl,-z,max-page-size=16384`, so the native libraries in the AAR
+are aligned for devices with 16 KB page sizes. Override `GO_LDFLAGS` only if
+you keep `-checklinkname=0`; for example:
+
+```bash
+GO_LDFLAGS="-checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384" \
+  scripts/build-android-aar.sh
+```
+
+Third-party license texts for the linked Go dependencies are stored in
+`third_party/licenses/`.
+
 The Android application expects the AAR at
 `android/app/libs/openrtc-mobile.aar`. Copy it there, or let Gradle build it:
 

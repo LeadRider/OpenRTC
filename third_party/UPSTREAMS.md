@@ -18,7 +18,9 @@ olcRTC
 
 - Repository: https://github.com/ghostlane-project/olcrtc
 - Language: Go
-- License: Apache-2.0 (verify exact revision)
+- License: Apache-2.0. License text:
+  `third_party/licenses/olcrtc-APACHE-2.0.txt`; NOTICE:
+  `third_party/licenses/olcrtc-NOTICE.txt`.
 - Purpose: WebRTC-based transport engine.
 - Integration status: Integrated as a Go module dependency, pinned to
   `v0.17.1-0.20261203214610-353c5eb0ea1f`.
@@ -64,7 +66,8 @@ tun2socks
 
 - Repository: https://github.com/xjasonlyu/tun2socks
 - Language: Go
-- License: MIT
+- License: MIT. License text:
+  `third_party/licenses/tun2socks-MIT.txt`.
 - Purpose: TUN-to-SOCKS5 packet forwarding.
 - Integration status: Integrated as `github.com/xjasonlyu/tun2socks/v2`
   `v2.7.0`.
@@ -74,7 +77,8 @@ gVisor
 
 - Repository: https://github.com/google/gvisor
 - Language: Go
-- License: Apache-2.0
+- License: Apache-2.0. License text:
+  `third_party/licenses/gvisor-APACHE-2.0.txt`.
 - Purpose: Userspace TCP/IP stack used by tun2socks.
 - Integration status: Integrated as a transitive dependency, pinned to
   `v0.0.0-20260701204157-69c2d17aea96`.
@@ -155,11 +159,15 @@ olcRTC, tun2socks, and gVisor are consumed as pinned Go module dependencies.
 AndroidX, Jetpack Compose, and Kotlin are consumed as Gradle dependencies.
 The remaining listed projects are research references.
 
+License texts for the integrated Go dependencies are stored in
+`third_party/licenses/`.
+
 8. Change Log
 
 Date| Change
 2026-12-05| Initial upstream registry created
 2026-12-06| Recorded olcRTC integration, tun2socks, gVisor, and Android UI dependencies
+2026-12-07| Added license texts for olcRTC, tun2socks, and gVisor
 
 ## Audited olcRTC revision
 

@@ -6,6 +6,7 @@ OUT=${OUT:-"$ROOT_DIR/build/openrtc-mobile.aar"}
 TARGETS=${TARGETS:-android/arm64}
 ANDROID_API=${ANDROID_API:-21}
 JAVA_PACKAGE=${JAVA_PACKAGE:-com.leadrider.openrtc}
+GO_LDFLAGS=${GO_LDFLAGS:-"-checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384"}
 
 case "$OUT" in
 	/*) ;;
@@ -63,7 +64,7 @@ gomobile bind \
 	-target "$TARGETS" \
 	-androidapi "$ANDROID_API" \
 	-javapkg "$JAVA_PACKAGE" \
-	-ldflags="-checklinkname=0" \
+	-ldflags="$GO_LDFLAGS" \
 	-o "$OUT" \
 	./mobileapi
 
