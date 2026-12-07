@@ -19,6 +19,7 @@ transport backends.
 -   SOCKS5 integration.
 -   TCP and UDP traffic support.
 -   Connection lifecycle and reconnection management.
+-   Live upload and download traffic counters.
 -   Socket protection to prevent VPN routing loops.
 -   Kotlin, Go and Rust components where appropriate.
 

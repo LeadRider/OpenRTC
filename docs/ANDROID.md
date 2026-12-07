@@ -100,10 +100,10 @@ export PATH=/usr/local/go/bin:$PATH
 `com.leadrider.openrtc.mobileapi`:
 
 - `Mobileapi` — constants and the `newClient()` factory;
-- `Client` — connect, disconnect, snapshot, diagnostics, protector,
+- `Client` — connect, disconnect, snapshot, stats, diagnostics, protector,
   `startTun2Socks`, and `stopTun2Socks`;
 - `Config` and `ProbeConfig` — configuration structs;
-- `Session` and `ProbeResult` — snapshots;
+- `Session`, `Stats`, and `ProbeResult` — snapshots;
 - `Protector` — host socket-protection callback.
 
 Use the static factory so construction errors are reported:
@@ -158,6 +158,11 @@ client.startTun2Socks(pfd.detachFd().toLong(), 1500L)
 before closing anything else; `disconnect` also stops the engine. The TUN
 device must be in blocking mode.
 
+`client.stats()` returns the process-wide tun2socks upload and download byte
+counters. The upstream statistic manager is global, so the values keep growing
+across sessions until the Go runtime restarts. The Android service records a
+baseline after `startTun2Socks` and exposes the per-session delta to the UI.
+
 The engine uses the gVisor userspace network stack from
 `github.com/xjasonlyu/tun2socks/v2`. TCP and UDP flows are forwarded to the
 SOCKS5 listener; DNS configured through `VpnService.Builder.addDnsServer` is
@@ -202,8 +207,8 @@ Key classes:
 | `ConfigStore` | Keystore-backed persistence of `AppConfig` |
 | `ConfigCrypto` | AES-256-GCM encryption with an Android Keystore key |
 | `ConfigEnvelope` | Portable IV/ciphertext serialization used by `ConfigCrypto` |
-| `OpenRtcVpnService` | TUN lifecycle, Go client, notification, cleanup |
-| `VpnController` | Shared state machine and bounded session log |
+| `OpenRtcVpnService` | TUN lifecycle, Go client, notification, traffic baseline, cleanup |
+| `VpnController` | Shared state machine, traffic counters, and bounded session log |
 
 Configuration is stored as JSON encrypted with an AES-256-GCM key generated in
 `AndroidKeyStore`. The key is non-exportable and bound to the installation.

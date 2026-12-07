@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.leadrider.openrtc.data.AppConfig
 import com.leadrider.openrtc.data.ConfigStore
+import com.leadrider.openrtc.data.TrafficStats
 import com.leadrider.openrtc.mobileapi.Mobileapi
 import com.leadrider.openrtc.mobileapi.ProbeConfig
 import com.leadrider.openrtc.vpn.VpnController
@@ -29,6 +30,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val state: StateFlow<VpnState> = VpnController.state
     val logs: StateFlow<List<String>> = VpnController.logs
+    val traffic: StateFlow<TrafficStats> = VpnController.traffic
 
     private val _probe = MutableStateFlow(ProbeUiState())
     val probe: StateFlow<ProbeUiState> = _probe.asStateFlow()

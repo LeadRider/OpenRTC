@@ -505,3 +505,22 @@ func TestDefaultSOCKSEndpoint(t *testing.T) {
 		t.Fatalf("defaults = %s:%d", host, port)
 	}
 }
+
+func TestClientStats(t *testing.T) {
+	client, err := newClient(&fakeBackend{}, &fakeProber{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stats := client.Stats()
+	if stats == nil {
+		t.Fatal("Stats returned nil")
+	}
+	if stats.UploadBytes < 0 || stats.DownloadBytes < 0 {
+		t.Fatalf(
+			"negative stats: upload=%d download=%d",
+			stats.UploadBytes,
+			stats.DownloadBytes,
+		)
+	}
+}

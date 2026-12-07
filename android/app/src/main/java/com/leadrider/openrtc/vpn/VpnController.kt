@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import com.leadrider.openrtc.data.AppConfig
 import com.leadrider.openrtc.data.ConfigStore
+import com.leadrider.openrtc.data.TrafficStats
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,6 +33,9 @@ object VpnController {
 
     private val _logs = MutableStateFlow<List<String>>(emptyList())
     val logs: StateFlow<List<String>> = _logs.asStateFlow()
+
+    private val _traffic = MutableStateFlow(TrafficStats())
+    val traffic: StateFlow<TrafficStats> = _traffic.asStateFlow()
 
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
     private val logLock = Any()
@@ -63,6 +67,7 @@ object VpnController {
         }
 
         ConfigStore(context).save(config)
+        _traffic.value = TrafficStats()
         setState(VpnState.Connecting)
         val intent = Intent(context, OpenRtcVpnService::class.java)
             .setAction(OpenRtcVpnService.ACTION_START)
@@ -90,6 +95,17 @@ object VpnController {
 
     fun clearLogs() {
         _logs.value = emptyList()
+    }
+
+    fun setTraffic(uploadBytes: Long, downloadBytes: Long) {
+        _traffic.value = TrafficStats(
+            uploadBytes = uploadBytes.coerceAtLeast(0),
+            downloadBytes = downloadBytes.coerceAtLeast(0),
+        )
+    }
+
+    fun clearTraffic() {
+        _traffic.value = TrafficStats()
     }
 
     private const val MAX_LOG_LINES = 300

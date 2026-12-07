@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.leadrider.openrtc.MainActivity
 import com.leadrider.openrtc.R
 import com.leadrider.openrtc.data.AppConfig
+import com.leadrider.openrtc.data.TrafficStats
 import com.leadrider.openrtc.mobileapi.Client
 import com.leadrider.openrtc.mobileapi.Config as CoreConfig
 import com.leadrider.openrtc.mobileapi.Mobileapi
@@ -48,6 +49,9 @@ class OpenRtcVpnService : VpnService() {
     private var client: Client? = null
     private var descriptor: ParcelFileDescriptor? = null
     private var monitorJob: Job? = null
+
+    @Volatile
+    private var trafficBaseline: TrafficStats? = null
 
     @Volatile
     private var running = false
@@ -122,6 +126,7 @@ class OpenRtcVpnService : VpnService() {
         val pfd = descriptor
         client = null
         descriptor = null
+        trafficBaseline = null
         if (core != null || pfd != null) {
             Thread {
                 runCatching { core?.stopTun2Socks() }
@@ -172,6 +177,8 @@ class OpenRtcVpnService : VpnService() {
                 VpnController.log("TUN established: fd=$fd mtu=${config.mtu}")
 
                 newClient.startTun2Socks(fd.toLong(), config.mtu.toLong())
+                trafficBaseline = readTraffic(newClient)
+                VpnController.setTraffic(0, 0)
 
                 val session = newClient.snapshot()
                 VpnController.setState(
@@ -234,6 +241,7 @@ class OpenRtcVpnService : VpnService() {
         while (currentCoroutineContext().isActive && running) {
             delay(MONITOR_INTERVAL_MS)
             val session = runCatching { core.snapshot() }.getOrNull() ?: continue
+            updateTraffic(core)
             when (session.state) {
                 "connected" -> {
                     if (VpnController.state.value !is VpnState.Connected) {
@@ -279,6 +287,21 @@ class OpenRtcVpnService : VpnService() {
         }
     }
 
+    private fun readTraffic(core: Client): TrafficStats? =
+        runCatching {
+            val stats = core.stats()
+            TrafficStats(stats.uploadBytes, stats.downloadBytes)
+        }.getOrNull()
+
+    private fun updateTraffic(core: Client) {
+        val current = readTraffic(core) ?: return
+        val baseline = trafficBaseline ?: current.also { trafficBaseline = it }
+        VpnController.setTraffic(
+            uploadBytes = current.uploadBytes - baseline.uploadBytes,
+            downloadBytes = current.downloadBytes - baseline.downloadBytes,
+        )
+    }
+
     private fun requestStop() {
         if (!running && client == null && descriptor == null) {
             if (VpnController.state.value !is VpnState.Failed) {
@@ -314,6 +337,7 @@ class OpenRtcVpnService : VpnService() {
                 .onFailure { VpnController.log("close TUN: ${it.message}") }
         }
         descriptor = null
+        trafficBaseline = null
 
         if (VpnController.state.value !is VpnState.Failed) {
             VpnController.setState(VpnState.Idle)
@@ -333,6 +357,7 @@ class OpenRtcVpnService : VpnService() {
             }
             descriptor?.let { runCatching { it.close() } }
             descriptor = null
+            trafficBaseline = null
             if (client === core) client = null
             withContext(Dispatchers.Main) {
                 stopForegroundCompat()

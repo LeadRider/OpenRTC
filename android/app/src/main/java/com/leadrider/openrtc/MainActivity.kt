@@ -42,6 +42,7 @@ private fun OpenRtcRoot(viewModel: MainViewModel) {
     val config by viewModel.config.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val logs by viewModel.logs.collectAsStateWithLifecycle()
+    val traffic by viewModel.traffic.collectAsStateWithLifecycle()
     val probe by viewModel.probe.collectAsStateWithLifecycle()
 
     val vpnPermission = rememberLauncherForActivityResult(
@@ -73,6 +74,7 @@ private fun OpenRtcRoot(viewModel: MainViewModel) {
         config = config,
         state = state,
         logs = logs,
+        traffic = traffic,
         probe = probe,
         onConfigChange = viewModel::update,
         onConnect = {

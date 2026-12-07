@@ -41,6 +41,15 @@ type Session struct {
 	Warnings    string
 }
 
+// Stats reports packet counters for the process-wide tun2socks engine.
+//
+// The upstream statistic manager is global, so the values accumulate across
+// sessions until the Go runtime is restarted.
+type Stats struct {
+	UploadBytes   int64
+	DownloadBytes int64
+}
+
 // ProbeResult is a gomobile-friendly diagnostic result.
 type ProbeResult struct {
 	Provider  string
@@ -272,6 +281,15 @@ func (c *Client) Snapshot() *Session {
 		session.UpdatedAtMS = current.UpdatedAt.UnixMilli()
 	}
 	return session
+}
+
+// Stats returns the process-wide tun2socks upload and download counters.
+func (c *Client) Stats() *Stats {
+	upload, download := tun2socks.Stats()
+	return &Stats{
+		UploadBytes:   upload,
+		DownloadBytes: download,
+	}
 }
 
 // Check measures RTC startup latency without changing the active session.

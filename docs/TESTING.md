@@ -89,6 +89,12 @@ From `android/`:
 - rejection of invalid IV lengths, truncated ciphertext, and malformed
   encoded values.
 
+`TrafficStatsTest` covers:
+
+- binary byte formatting for B, KB, MB, and GB;
+- clamping negative counters;
+- the empty-state predicate used by the status card.
+
 Keystore encryption itself is exercised on a device because the local JVM
 tests do not provide `AndroidKeyStore`.
 

@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leadrider.openrtc.ProbeUiState
 import com.leadrider.openrtc.data.AppConfig
+import com.leadrider.openrtc.data.TrafficStats
+import com.leadrider.openrtc.data.formatTrafficBytes
 import com.leadrider.openrtc.vpn.VpnState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,6 +68,7 @@ fun OpenRtcScreen(
     config: AppConfig,
     state: VpnState,
     logs: List<String>,
+    traffic: TrafficStats,
     probe: ProbeUiState,
     onConfigChange: ((AppConfig) -> AppConfig) -> Unit,
     onConnect: () -> Unit,
@@ -90,7 +93,7 @@ fun OpenRtcScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { StatusCard(state) }
+            item { StatusCard(state, traffic) }
 
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -447,7 +450,7 @@ fun OpenRtcScreen(
 }
 
 @Composable
-private fun StatusCard(state: VpnState) {
+private fun StatusCard(state: VpnState, traffic: TrafficStats) {
     val color = when (state) {
         VpnState.Idle -> MaterialTheme.colorScheme.outline
         VpnState.Connecting -> MaterialTheme.colorScheme.tertiary
@@ -483,6 +486,18 @@ private fun StatusCard(state: VpnState) {
         ) {
             Text(title, style = MaterialTheme.typography.headlineSmall, color = color)
             Text(detail, style = MaterialTheme.typography.bodyMedium)
+            if (state.isActive || !traffic.isEmpty) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "↑ ${formatTrafficBytes(traffic.uploadBytes)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        "↓ ${formatTrafficBytes(traffic.downloadBytes)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
         }
     }
 }
