@@ -380,6 +380,51 @@ Consequences:
 
 ---
 
+ADR-014: Keystore-Backed Configuration Storage
+
+Status: Accepted
+
+Context:
+
+The Android application persists provider rooms, the tunnel key, provider
+tokens, and SOCKS credentials between launches. The initial implementation
+stored the configuration as plaintext JSON in app-private
+`SharedPreferences`. App-private storage is protected from other applications
+on a healthy device, but it is readable on rooted devices, in some backup
+flows, and through debugging tools.
+
+Decision:
+
+`ConfigStore` encrypts the configuration JSON with AES-256-GCM using a
+non-exportable key generated in `AndroidKeyStore`. `ConfigCrypto` owns key
+creation and encryption; `ConfigEnvelope` serializes `IV || ciphertext` as
+Base64 and is unit-tested independently of Android. The key is created on
+first use, remains bound to the installation, and is never written to disk.
+
+The legacy plaintext preferences file is read once, re-encrypted into
+`openrtc.config.secure`, and removed only after the encrypted write succeeds.
+If decryption fails, the store returns defaults instead of crashing; the next
+save replaces the unusable ciphertext.
+
+Rationale:
+
+- Keeps secrets out of plaintext preference files without a new dependency.
+- The Keystore key is non-exportable and cannot be copied off the device.
+- Migration preserves existing user configuration.
+- The envelope format is platform-independent and testable on the JVM.
+- Failure to access the Keystore degrades to defaults rather than a crash.
+
+Consequences:
+
+- Configuration does not survive a reinstall or transfer to another device;
+  users must re-enter the tunnel key and provider token.
+- Backup and restore cannot recover the configuration because the key is
+  device-bound. `android:allowBackup` remains false.
+- Keystore operations can fail on devices with a corrupted keystore; the app
+  logs the failure and continues without persisted secrets.
+
+---
+
 Future Decisions
 
 New architectural decisions should be added as numbered ADR entries.

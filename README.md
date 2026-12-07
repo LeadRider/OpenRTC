@@ -144,6 +144,7 @@ The Gradle `buildGoAar` task can also build the AAR automatically when
 -   [x] WebRTC transport integration
 -   [x] End-to-end testing (automated TCP and UDP packet paths; manual
         device checklist in `docs/TESTING.md`)
+-   [x] Android Keystore-backed configuration storage
 
 ## License
 

@@ -82,6 +82,16 @@ From `android/`:
 - DNS host parsing with ports and IPv6 brackets;
 - JSON persistence round-tripping.
 
+`ConfigEnvelopeTest` covers:
+
+- IV and ciphertext round-tripping;
+- Base64 output that does not expose the plaintext;
+- rejection of invalid IV lengths, truncated ciphertext, and malformed
+  encoded values.
+
+Keystore encryption itself is exercised on a device because the local JVM
+tests do not provide `AndroidKeyStore`.
+
 ## AAR and APK builds
 
 Build the AAR and its Java smoke test:
@@ -176,7 +186,8 @@ The repository includes `.github/workflows/ci.yml`, which runs, in order:
 
 1. `go test ./...` and `go vet ./...` in `core/go`;
 2. `scripts/build-android-aar.sh` with the Android SDK and NDK;
-3. `./gradlew :app:testDebugUnitTest :app:assembleDebug` in `android/`;
+3. `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` in
+   `android/`;
 4. uploads the debug APK as a build artifact.
 
 The manual device/provider test stays outside CI because it requires

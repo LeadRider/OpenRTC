@@ -190,7 +190,7 @@ The application lives in `android/` and uses:
 - Kotlin 2.0.21 and Jetpack Compose (Material 3);
 - `minSdk` 26, `targetSdk` 35;
 - a foreground `VpnService` with the `specialUse` type;
-- `SharedPreferences` for configuration persistence;
+- Keystore-encrypted `SharedPreferences` for configuration persistence;
 - a process-wide `VpnController` state/log flow shared by the UI and service.
 
 Key classes:
@@ -199,9 +199,18 @@ Key classes:
 | --- | --- |
 | `MainActivity` | VPN and notification permission flow, Compose host |
 | `MainViewModel` | Configuration editing, connect/disconnect, diagnostics |
-| `ConfigStore` | JSON persistence of `AppConfig` |
+| `ConfigStore` | Keystore-backed persistence of `AppConfig` |
+| `ConfigCrypto` | AES-256-GCM encryption with an Android Keystore key |
+| `ConfigEnvelope` | Portable IV/ciphertext serialization used by `ConfigCrypto` |
 | `OpenRtcVpnService` | TUN lifecycle, Go client, notification, cleanup |
 | `VpnController` | Shared state machine and bounded session log |
+
+Configuration is stored as JSON encrypted with an AES-256-GCM key generated in
+`AndroidKeyStore`. The key is non-exportable and bound to the installation.
+Builds before this change used plaintext `SharedPreferences`; `ConfigStore`
+migrates that value on first load and removes it after a successful encrypted
+write. If the Keystore key becomes unavailable, the app falls back to safe
+defaults instead of crashing.
 
 The service establishes `10.10.0.2/32` and `fd00::2/128`, routes `0.0.0.0/0`
 and `::/0`, applies the configured DNS server and MTU, then hands the TUN
@@ -227,9 +236,9 @@ Run the JVM unit tests:
 ./gradlew :app:testDebugUnitTest
 ```
 
-The unit tests cover configuration validation, DNS host parsing, and JSON
-round-tripping. The Go core, including the packet-path test, is tested with
-`go test ./...` from `core/go`.
+The unit tests cover configuration validation, DNS host parsing, JSON
+round-tripping, and the encrypted envelope format. The Go core, including the
+packet-path test, is tested with `go test ./...` from `core/go`.
 
 ## Current limits
 
@@ -243,7 +252,6 @@ round-tripping. The Go core, including the packet-path test, is tested with
   integration test. See `docs/TESTING.md`.
 - The AAR currently targets 64-bit ARM and x86_64. Add 32-bit ABIs by building
   them explicitly and extending the `abiFilters` list.
-- Configuration, including the tunnel key and provider token, is stored in
-  app-private `SharedPreferences` as JSON. A production build should wrap it
-  with Android Keystore-backed encryption and clear secrets from the session
-  log.
+- Configuration is encrypted with a non-exportable Android Keystore key, so it
+  does not survive a reinstall or a backup restore on another device. Users
+  must re-enter the tunnel key and provider token after reinstalling.

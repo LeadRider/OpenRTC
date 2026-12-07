@@ -404,6 +404,8 @@ class OpenRtcVpnService : VpnService() {
                 Manifest.permission.POST_NOTIFICATIONS,
             ) != PackageManager.PERMISSION_GRANTED
         ) {
+            // The foreground notification is still shown by the system, but
+            // updating it requires the runtime notification permission.
             return
         }
         runCatching {
