@@ -206,7 +206,7 @@ credentials and a remote peer.
 1. validates the tag and derives the version name and code;
 2. builds the AAR and runs the JVM unit tests;
 3. assembles and verifies the release APK;
-4. publishes it as a GitHub prerelease.
+4. publishes `openrtc-X.Y.Z.apk` as a GitHub prerelease.
 
 Repository secrets for production signing:
 
